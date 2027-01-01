@@ -75,7 +75,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import android.net.Uri
 import android.content.Intent
-import com.example.R
+import com.kuneplay.app.R
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -1252,7 +1252,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
             if (streamUrl.isNotEmpty()) {
                 AndroidView(
                     factory = { ctx ->
-                        val view = android.view.LayoutInflater.from(ctx).inflate(com.example.R.layout.texture_player_view, null) as androidx.media3.ui.PlayerView
+                        val view = android.view.LayoutInflater.from(ctx).inflate(com.kuneplay.app.R.layout.texture_player_view, null) as androidx.media3.ui.PlayerView
                         view.keepScreenOn = true
                         view.isHapticFeedbackEnabled = false
                         view.isSoundEffectsEnabled = false
@@ -3343,7 +3343,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                                         type = "text/plain"
                                         putExtra(
                                             Intent.EXTRA_TEXT,
-                                            "Watching ${subject.name} on AnyFilm\nDownload AnyFilm: https://anyfilm.pages.dev/"
+                                            "Watching ${subject.name} on Kuneplay"
                                         )
                                     }
                                     context.startActivity(Intent.createChooser(send, "Share"))
@@ -5247,7 +5247,7 @@ fun OfflinePlayerScreen(
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
-                val view = android.view.LayoutInflater.from(ctx).inflate(com.example.R.layout.texture_player_view, null) as androidx.media3.ui.PlayerView
+                val view = android.view.LayoutInflater.from(ctx).inflate(com.kuneplay.app.R.layout.texture_player_view, null) as androidx.media3.ui.PlayerView
                 offlinePlayerViewRef = view
                 view.keepScreenOn = true
                 view.isHapticFeedbackEnabled = false

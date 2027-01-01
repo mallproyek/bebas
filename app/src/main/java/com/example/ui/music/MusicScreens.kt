@@ -40,7 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.R
+import com.kuneplay.app.R
 import com.example.data.local.MusicPlaylistEntity
 import com.example.data.local.MusicPlaylistTrackEntity
 import com.example.data.model.MusicBrowseItem

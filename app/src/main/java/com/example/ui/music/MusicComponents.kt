@@ -32,15 +32,19 @@ import com.example.music.MusicPlayerController
 val SpotifyGreen = Color(0xFF1DB954)
 val MusicSurfaceDark = Color(0xFF121212)
 val MusicCardDark = Color(0xFF1E1E24)
-const val ANYFILM_DOWNLOAD_URL = "https://anyfilm.pages.dev/"
+// Cleared until official Kuneplay download URL is available.
+const val ANYFILM_DOWNLOAD_URL = ""
 
 fun shareMusicTrack(context: android.content.Context, track: MusicTrack) {
+    val shareText = buildString {
+        append("Listening to ${track.title} by ${track.artist} on Kuneplay")
+        if (ANYFILM_DOWNLOAD_URL.isNotBlank()) {
+            append("\nDownload Kuneplay: $ANYFILM_DOWNLOAD_URL")
+        }
+    }
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(
-            Intent.EXTRA_TEXT,
-            "Listening to ${track.title} by ${track.artist} on AnyFilm\nDownload AnyFilm: $ANYFILM_DOWNLOAD_URL"
-        )
+        putExtra(Intent.EXTRA_TEXT, shareText)
     }
     context.startActivity(Intent.createChooser(send, "Share track"))
 }

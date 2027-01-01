@@ -321,15 +321,15 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun getAllDownloadCandidateDirs(context: Context): List<File> {
         val dirs = mutableListOf<File>()
-        dirs.add(File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "AnyFilm"))
+        dirs.add(File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "Kuneplay"))
         try {
             context.getExternalFilesDirs(android.os.Environment.DIRECTORY_MOVIES)?.forEach { extDir ->
                 if (extDir != null) {
-                    dirs.add(File(extDir, "AnyFilm"))
+                    dirs.add(File(extDir, "Kuneplay"))
                 }
             }
         } catch (_: Throwable) {}
-        dirs.add(File(context.filesDir, "AnyFilm"))
+        dirs.add(File(context.filesDir, "Kuneplay"))
         dirs.add(File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "Genga World"))
         return dirs.distinctBy { it.absolutePath }
     }
@@ -342,7 +342,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     val sdRoot = extDirs[i] ?: continue
                     val state = android.os.Environment.getExternalStorageState(sdRoot)
                     if (state == android.os.Environment.MEDIA_MOUNTED) {
-                        val sdDir = File(sdRoot, "AnyFilm")
+                        val sdDir = File(sdRoot, "Kuneplay")
                         if (sdDir.exists() || sdDir.mkdirs()) {
                             return sdDir
                         }

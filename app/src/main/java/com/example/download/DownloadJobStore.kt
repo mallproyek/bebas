@@ -6,7 +6,7 @@ import java.io.File
 
 /**
  * Durable rows for in-app downloads, mirrored from AnyFilm_Fix's DownloadQueue but backed by a
- * single SharedPreferences string ("anyfilm_download_jobs") holding a JSON array. Survives
+ * single SharedPreferences string ("kuneplay_download_jobs") holding a JSON array. Survives
  * process death so the UI can re-list RUNNING/PAUSED/FAILED jobs as resumable entries.
  *
  * Kept free of android.* imports so it compiles and tests on the pure JVM: persistence is
@@ -15,7 +15,7 @@ import java.io.File
 class DownloadJobStore(private val storage: KeyValueStore) {
 
     companion object {
-        const val PREFS_NAME = "anyfilm_download_jobs"
+        const val PREFS_NAME = "kuneplay_download_jobs"
         const val PREFS_KEY = "jobs"
 
         fun fromSharedPreferences(prefs: android.content.SharedPreferences): DownloadJobStore {

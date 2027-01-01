@@ -11,15 +11,15 @@ plugins {
 }
 
 android {
-  namespace = "com.example"
+  namespace = "com.kuneplay.app"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.anyfilm.app"
+    applicationId = "com.kuneplay.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 15
-    versionName = "4.10"
+    versionCode = 1
+    versionName = "1.0.0"
   }
 
   val keystorePropertiesFile = rootProject.file("key.properties")

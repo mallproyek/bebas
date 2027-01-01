@@ -1,7 +1,7 @@
 package com.example.data.network
 
 import androidx.compose.ui.graphics.Color
-import com.example.R
+import com.kuneplay.app.R
 import com.example.data.model.MovieSubject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

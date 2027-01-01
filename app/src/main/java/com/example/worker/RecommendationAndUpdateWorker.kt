@@ -40,8 +40,8 @@ class RecommendationAndUpdateWorker(
     companion object {
         private const val TAG = "RecUpdateWorker"
         private const val LEGACY_UNIQUE_WORK_NAME = "anyfilm_periodic_notif_check"
-        private const val UNIQUE_WORK_NAME = "anyfilm_periodic_notif_check_v3"
-        private const val IMMEDIATE_WORK_NAME = "anyfilm_immediate_notif_check"
+        private const val UNIQUE_WORK_NAME = "kuneplay_periodic_notif_check_v3"
+        private const val IMMEDIATE_WORK_NAME = "kuneplay_immediate_notif_check"
         private const val REC_COOLDOWN_MS = 2L * 60 * 60 * 1000 // every 2 hours (like MovieBox pushGap)
         private const val REC_JITTER_GRACE_MS = 10L * 60 * 1000 // tolerate WorkManager early execution
 
@@ -109,9 +109,10 @@ class RecommendationAndUpdateWorker(
 
         val prefs = PreferencesManager(applicationContext)
 
-        if (prefs.notificationsUpdateEnabled) {
-            checkAndNotifyAppUpdate(prefs)
-        }
+        // Temporarily disabled: upstream update endpoints still point to AnyFilm releases.
+        // if (prefs.notificationsUpdateEnabled) {
+        //     checkAndNotifyAppUpdate(prefs)
+        // }
 
         if (prefs.notificationsRecommendationsEnabled) {
             val now = System.currentTimeMillis()
@@ -125,6 +126,8 @@ class RecommendationAndUpdateWorker(
     }
 
     private fun checkAndNotifyAppUpdate(prefs: PreferencesManager) {
+        // Temporarily disabled so Kuneplay never notifies about or downloads AnyFilm APKs.
+        return
         try {
             val endpoints = listOf(
                 String(Base64.decode("aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L2doL3NvbG8xMjM0NTY4OS9BbnlGaWxtQG1haW4vdmVyc2lvbi5qc29u", Base64.DEFAULT), Charsets.UTF_8).trim(),
@@ -141,7 +144,7 @@ class RecommendationAndUpdateWorker(
                     val finalUrl = if (url.contains("jsdelivr")) "$url?t=${System.currentTimeMillis()}" else url
                     val req = Request.Builder()
                         .url(finalUrl)
-                        .header("User-Agent", "AnyFilmApp")
+                        .header("User-Agent", "KuneplayApp")
                         .header("Cache-Control", "no-cache")
                         .build()
                     client.newCall(req).execute().use { resp ->

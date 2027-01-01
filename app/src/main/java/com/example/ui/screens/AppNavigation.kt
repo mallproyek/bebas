@@ -74,7 +74,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import android.net.Uri
 import android.content.Intent
-import com.example.R
+import com.kuneplay.app.R
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -98,33 +98,46 @@ fun SplashScreen(
     isReady: Boolean,
     onFinish: () -> Unit
 ) {
-    var startAnimation by remember { mutableStateOf(false) }
-    val alphaAnim by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 600),
-        label = "splash_fade_in"
-    )
-    val scaleAnim by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (startAnimation) 1f else 0.85f,
-        animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = 700,
-            easing = androidx.compose.animation.core.FastOutSlowInEasing
-        ),
-        label = "splash_scale"
-    )
+    val context = LocalContext.current
+    var videoFinished by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        startAnimation = true
+    val exoPlayer = remember {
+        ExoPlayer.Builder(context).build().apply {
+            volume = 0f
+            repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
+            val uri = Uri.parse("android.resource://${context.packageName}/${R.raw.kuneplay_splash}")
+            setMediaItem(MediaItem.fromUri(uri))
+            prepare()
+            playWhenReady = true
+        }
     }
 
-    LaunchedEffect(isReady) {
+    DisposableEffect(exoPlayer) {
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                    videoFinished = true
+                }
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                videoFinished = true
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    LaunchedEffect(isReady, videoFinished) {
         val startTime = System.currentTimeMillis()
-        val minDisplayTimeMs = 7000L // Guaranteed minimum 7-8s display
-        val maxWaitTimeMs = 8500L    // Maximum safety timeout (8.5 seconds)
+        val maxWaitTimeMs = 5000L
 
         while (isActive) {
             val elapsed = System.currentTimeMillis() - startTime
-            if (isReady && elapsed >= minDisplayTimeMs) {
+            if (videoFinished && (isReady || elapsed >= 3500L)) {
                 onFinish()
                 break
             }
@@ -139,66 +152,21 @@ fun SplashScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF140204),
-                        ObsidianDark,
-                        Color(0xFF07080D)
-                    )
-                )
-            ),
+            .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .alpha(alphaAnim)
-                .scale(scaleAnim)
-        ) {
-            // Standalone App Logo sitting cleanly on dark background
-            androidx.compose.foundation.Image(
-                painter = painterResource(id = R.drawable.ic_popup_logo),
-                contentDescription = "AnyFilm Logo",
-                modifier = Modifier.size(110.dp)
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Cinematic App Title
-            Text(
-                text = buildAnnotatedString {
-                    append("ANY")
-                    withStyle(SpanStyle(color = Color(0xFFFF2A6D))) {
-                        append("FILM")
-                    }
-                },
-                fontSize = 24.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 3.sp,
-                color = TextPrimary
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = "Stream Endless Cinema",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Normal,
-                letterSpacing = 1.5.sp,
-                color = TextSecondary
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // Smooth sleek loading bar
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
-                color = CinematicRed,
-                strokeWidth = 2.dp
-            )
-        }
+        AndroidView(
+            factory = { ctx ->
+                (android.view.LayoutInflater.from(ctx)
+                    .inflate(R.layout.texture_player_view, null) as PlayerView).apply {
+                    player = exoPlayer
+                    useController = false
+                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -399,7 +367,7 @@ fun LockoutScreen(viewModel: MovieViewModel) {
 @Composable
 fun TelegramJoinDialog(
     onDismiss: () -> Unit,
-    telegramUrl: String = "https://t.me/AnyFilmOfficial"
+    telegramUrl: String = ""
 ) {
     val context = LocalContext.current
 
@@ -429,7 +397,7 @@ fun TelegramJoinDialog(
                 // App Logo sitting cleanly on dark background
                 Image(
                     painter = painterResource(id = R.drawable.ic_popup_logo),
-                    contentDescription = "AnyFilm Logo",
+                    contentDescription = "Kuneplay Logo",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(76.dp)
                 )
@@ -439,9 +407,9 @@ fun TelegramJoinDialog(
                 // Title
                 Text(
                     text = buildAnnotatedString {
-                        append("Join the Any")
+                        append("Join the Kune")
                         withStyle(SpanStyle(color = Color(0xFFFF2A6D))) {
-                            append("Film")
+                            append("play")
                         }
                         append(" Family")
                     },
@@ -552,7 +520,7 @@ fun ForceUpdateFullScreen(
             // Standalone App Logo sitting cleanly on dark background
             Image(
                 painter = painterResource(id = R.drawable.ic_popup_logo),
-                contentDescription = "AnyFilm",
+                contentDescription = "Kuneplay",
                 modifier = Modifier.size(100.dp)
             )
 
@@ -646,38 +614,42 @@ fun ForceUpdateFullScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                // Website button hidden until official Kuneplay website URL is available.
+                val updateSiteUrl = ""
+                if (updateSiteUrl.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                val updateSiteContext = LocalContext.current
-                OutlinedButton(
-                    onClick = {
-                        try {
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://anyfilm.pages.dev/")
-                            ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
-                            updateSiteContext.startActivity(intent)
-                        } catch (_: Exception) {}
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, Color(0xFF3A3B40))
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Language,
-                        contentDescription = "Website",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Download from Website",
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    val updateSiteContext = LocalContext.current
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                val intent = android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(updateSiteUrl)
+                                ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                updateSiteContext.startActivity(intent)
+                            } catch (_: Exception) {}
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFF3A3B40))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Language,
+                            contentDescription = "Website",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Download from Website",
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -849,38 +821,42 @@ fun AppUpdateDialog(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    // Website button hidden until official Kuneplay website URL is available.
+                    val updateSiteUrl = ""
+                    if (updateSiteUrl.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    val updateSiteContext = LocalContext.current
-                    OutlinedButton(
-                        onClick = {
-                            try {
-                                val intent = android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse("https://anyfilm.pages.dev/")
-                                ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
-                                updateSiteContext.startActivity(intent)
-                            } catch (_: Exception) {}
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFF3A3B40))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Language,
-                            contentDescription = "Website",
-                            tint = Color(0xFF94A3B8),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Download from Website",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        val updateSiteContext = LocalContext.current
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    val intent = android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(updateSiteUrl)
+                                    ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                    updateSiteContext.startActivity(intent)
+                                } catch (_: Exception) {}
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFF3A3B40))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Language,
+                                contentDescription = "Website",
+                                tint = Color(0xFF94A3B8),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Download from Website",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -910,7 +886,8 @@ fun MainContent(viewModel: MovieViewModel) {
     val prefs = remember(context) { context.getSharedPreferences("app_settings_prefs", android.content.Context.MODE_PRIVATE) }
     val lastShownMillis = remember { prefs.getLong("last_telegram_prompt_timestamp", 0L) }
     val cooldownPeriodMillis = 168L * 60 * 60 * 1000 // 168 hours (7 days)
-    val shouldPromptTelegram = remember { (System.currentTimeMillis() - lastShownMillis) >= cooldownPeriodMillis }
+    // Telegram prompt disabled until official Kuneplay channel URL is available.
+    val shouldPromptTelegram = false
     var showTelegramDialog by rememberSaveable { mutableStateOf(shouldPromptTelegram) }
     var lastBackPressTime by remember { mutableStateOf(0L) }
 
@@ -1176,14 +1153,14 @@ fun MainContent(viewModel: MovieViewModel) {
             }
         }
 
-        // Telegram Channel Welcome Popup on App Open (168-hour cooldown)
+        // Telegram Channel Welcome Popup disabled until official Kuneplay channel is available.
         if (showTelegramDialog && viewModel.playInfo == null && updateInfo == null) {
             TelegramJoinDialog(
                 onDismiss = {
                     prefs.edit().putLong("last_telegram_prompt_timestamp", System.currentTimeMillis()).apply()
                     showTelegramDialog = false
                 },
-                telegramUrl = "https://t.me/AnyFilmOfficial"
+                telegramUrl = ""
             )
         }
     }

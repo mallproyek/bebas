@@ -199,6 +199,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun checkForUpdates(isManualCheck: Boolean = false, onComplete: ((Boolean, String) -> Unit)? = null) {
+        // Temporarily disabled: upstream update endpoints still point to AnyFilm releases.
+        if (isManualCheck) {
+            val currentVersionName = try {
+                getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0).versionName ?: "1.0.0"
+            } catch (_: Exception) { "1.0.0" }
+            isCheckingUpdate = false
+            onComplete?.invoke(false, "Updates are temporarily unavailable (Kuneplay v$currentVersionName)")
+        }
+        return
+    }
+
+    private fun checkForUpdatesUpstreamDisabled(isManualCheck: Boolean = false, onComplete: ((Boolean, String) -> Unit)? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             if (isManualCheck) isCheckingUpdate = true
             try {
@@ -218,7 +230,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                         val finalUrl = if (targetUrl.contains("jsdelivr")) "$targetUrl?t=${System.currentTimeMillis()}" else targetUrl
                         val request = Request.Builder()
                             .url(finalUrl)
-                            .header("User-Agent", "AnyFilmApp")
+                            .header("User-Agent", "KuneplayApp")
                             .header("Cache-Control", "no-cache")
                             .build()
 
@@ -313,6 +325,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun downloadAndInstallUpdate(context: Context, downloadUrl: String) {
+        if (downloadUrl.isBlank() || downloadUrl.contains("anyfilm", ignoreCase = true) || downloadUrl.contains("solo12345689", ignoreCase = true)) {
+            Toast.makeText(context, "Updates are temporarily unavailable for Kuneplay", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (isDownloadingUpdate) return
         isDownloadingUpdate = true
         updateDownloadProgress = 0
@@ -327,7 +343,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
                 val request = Request.Builder()
                     .url(downloadUrl)
-                    .header("User-Agent", "AnyFilmApp")
+                    .header("User-Agent", "KuneplayApp")
                     .build()
 
                 val response = client.newCall(request).execute()

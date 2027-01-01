@@ -74,7 +74,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import android.net.Uri
 import android.content.Intent
-import com.example.R
+import com.kuneplay.app.R
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -244,7 +244,7 @@ fun SeekPreviewPopup(
                         AndroidView(
                             factory = { ctx ->
                                 val view = android.view.LayoutInflater.from(ctx)
-                                    .inflate(com.example.R.layout.preview_card_player_view, null) as androidx.media3.ui.PlayerView
+                                    .inflate(com.kuneplay.app.R.layout.preview_card_player_view, null) as androidx.media3.ui.PlayerView
                                 view.player = previewPlayer
                                 view
                             },

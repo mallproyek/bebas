@@ -31,7 +31,7 @@ import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.launch
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
-import com.example.R
+import com.kuneplay.app.R
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MovieViewModel
 import android.widget.Toast
@@ -1030,7 +1030,7 @@ fun SettingsScreen(
                                                     fontSize = 14.sp,
                                                     fontWeight = if (isPhoneSelected) FontWeight.SemiBold else FontWeight.Normal
                                                 )
-                                                val sub = if (internalFree.isNotEmpty()) "Movies/AnyFilm ($internalFree)" else "Movies/AnyFilm"
+                                                val sub = if (internalFree.isNotEmpty()) "Movies/Kuneplay ($internalFree)" else "Movies/Kuneplay"
                                                 Text(sub, color = TextSecondary, fontSize = 11.sp)
                                             }
                                         }
@@ -1596,12 +1596,15 @@ fun SettingsScreen(
                 )
 
                 // Group 3: Community & Updates
+                // Telegram & Website links are hidden until official Kuneplay URLs are available.
+                val officialTelegramUrl = ""
+                val officialWebsiteUrl = ""
                 var showSettingsTelegramDialog by remember { mutableStateOf(false) }
 
-                if (showSettingsTelegramDialog) {
+                if (showSettingsTelegramDialog && officialTelegramUrl.isNotBlank()) {
                     TelegramJoinDialog(
                         onDismiss = { showSettingsTelegramDialog = false },
-                        telegramUrl = "https://t.me/AnyFilmOfficial"
+                        telegramUrl = officialTelegramUrl
                     )
                 }
 
@@ -1612,103 +1615,107 @@ fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
 
-                        // Join Telegram Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showSettingsTelegramDialog = true }
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (officialTelegramUrl.isNotBlank()) {
+                            // Join Telegram Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showSettingsTelegramDialog = true }
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Send,
+                                        contentDescription = "Telegram",
+                                        tint = Color(0xFF0EA2DE),
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .rotate(-25f)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        Text(
+                                            text = "Join Telegram Channel",
+                                            fontSize = 15.sp,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Get early access, requests & updates",
+                                            fontSize = 12.sp,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
                                 Icon(
-                                    imageVector = Icons.Filled.Send,
-                                    contentDescription = "Telegram",
-                                    tint = Color(0xFF0EA2DE),
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .rotate(-25f)
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = "Navigate",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(18.dp)
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
+                            }
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.06f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            )
+                        }
+
+                        if (officialWebsiteUrl.isNotBlank()) {
+                            // Official Website Row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        try {
+                                            val intent = android.content.Intent(
+                                                android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(officialWebsiteUrl)
+                                            )
+                                            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(intent)
+                                        } catch (_: Exception) { }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Language,
+                                    contentDescription = "Website",
+                                    tint = CinematicRed,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Join Telegram Channel",
-                                        fontSize = 15.sp,
+                                        text = "Official Website",
                                         color = TextPrimary,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "Get early access, requests & updates",
-                                        fontSize = 12.sp,
-                                        color = TextSecondary
+                                        text = "Official Kuneplay website",
+                                        color = TextSecondary,
+                                        fontSize = 12.sp
                                     )
                                 }
-                            }
-                            Icon(
-                                imageVector = Icons.Filled.ChevronRight,
-                                contentDescription = "Navigate",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.06f),
-                            thickness = 1.dp,
-                            modifier = Modifier.padding(horizontal = 14.dp)
-                        )
-
-                        // Official Website Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    try {
-                                        val intent = android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse("https://anyfilm.pages.dev/")
-                                        )
-                                        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        context.startActivity(intent)
-                                    } catch (_: Exception) { }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Language,
-                                contentDescription = "Website",
-                                tint = CinematicRed,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Official Website",
-                                    color = TextPrimary,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Visit anyfilm.pages.dev",
-                                    color = TextSecondary,
-                                    fontSize = 12.sp
+                                Icon(
+                                    imageVector = Icons.Filled.ChevronRight,
+                                    contentDescription = "Navigate",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                            Icon(
-                                imageVector = Icons.Filled.ChevronRight,
-                                contentDescription = "Navigate",
-                                tint = TextSecondary,
-                                modifier = Modifier.size(18.dp)
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.06f),
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(horizontal = 14.dp)
                             )
                         }
-
-                        HorizontalDivider(
-                            color = Color.White.copy(alpha = 0.06f),
-                            thickness = 1.dp,
-                            modifier = Modifier.padding(horizontal = 14.dp)
-                        )
 
                         // Check for Updates Row
                         Row(
@@ -1740,8 +1747,8 @@ fun SettingsScreen(
                                     )
                                     val appVersion = remember {
                                         try {
-                                            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "4.8"
-                                        } catch (e: Exception) { "4.8" }
+                                            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+                                        } catch (e: Exception) { "1.0.0" }
                                     }
                                     Text(
                                         text = if (viewModel.isCheckingUpdate) "Checking latest version..." else "Current: v$appVersion",

@@ -867,8 +867,8 @@ fun LiveTvScreen(viewModel: com.example.ui.viewmodel.MovieViewModel? = null) {
                 ) {
                     if (selectedCountryCode == "AF") {
                         AsyncImage(
-                            model = appIcon ?: com.example.R.mipmap.ic_launcher_fg,
-                            contentDescription = "AnyFilm TV",
+                            model = appIcon ?: com.kuneplay.app.R.mipmap.ic_launcher_fg,
+                            contentDescription = "Kuneplay TV",
                             modifier = Modifier.size(16.dp).clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
@@ -1366,7 +1366,7 @@ fun SelectCountryDialog(
                     // Build list with exact requested names:
                     // 'AnyFilm TV' for ISTV 1088+ catalog, 'India' for in.m3u, and 'India Geo-Locked' for Jio TV
                     val result = mutableListOf<CountryItem>()
-                    result.add(CountryItem(name = "AnyFilm TV", code = "AF", flag = "🎬"))
+                    result.add(CountryItem(name = "Kuneplay TV", code = "AF", flag = "🎬"))
                     rawList.forEach { c ->
                         if (c.code.equals("IN", ignoreCase = true)) {
                             result.add(CountryItem(name = "India", code = "IN", flag = "🇮🇳"))
@@ -1468,8 +1468,8 @@ fun SelectCountryDialog(
                                 ) {
                                     if (country.code == "AF") {
                                         AsyncImage(
-                                            model = appIcon ?: com.example.R.mipmap.ic_launcher_fg,
-                                            contentDescription = "AnyFilm TV",
+                                            model = appIcon ?: com.kuneplay.app.R.mipmap.ic_launcher_fg,
+                                            contentDescription = "Kuneplay TV",
                                             modifier = Modifier.size(24.dp).clip(CircleShape),
                                             contentScale = ContentScale.Crop
                                         )
