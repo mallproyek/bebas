@@ -52,6 +52,57 @@ class MovieBoxWebResolverTest {
         val result = MovieBoxWebContract.parsePlay(json)
         assertTrue(result.streams.isEmpty())
         assertFalse(result.restricted)
+        assertFalse(MovieBoxWebContract.hasValidStreams(result))
+    }
+
+    @Test
+    fun latestStudyGroupPlaceholderIsRejectedAndNotPlayable() {
+        val newerPlaceholder = "https://macdn.aoneroom.com/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4"
+        assertTrue(MovieBoxWebContract.isPlaceholderUrl(newerPlaceholder))
+        val json = play(
+            """{"format":"MP4","id":"1","url":"$newerPlaceholder","resolutions":"","size":"824720","duration":23,"codecName":"h264","vipLocked":false}"""
+        )
+        val result = MovieBoxWebContract.parsePlay(json, season = 1, episode = 1)
+        assertTrue(result.streams.isEmpty())
+        assertFalse(MovieBoxWebContract.hasValidStreams(result))
+    }
+
+    @Test
+    fun hasValidStreamsRejectsNullEmptyAndPlaceholderEntries() {
+        assertFalse(MovieBoxWebContract.hasValidStreams(null))
+        assertFalse(MovieBoxWebContract.hasValidStreams(MovieBoxWebPlay(emptyList(), emptyList())))
+        assertFalse(
+            MovieBoxWebContract.hasValidStreams(
+                MovieBoxWebPlay(
+                    listOf(MovieBoxWebStream("1", placeholder, "720p", 720, "824720")),
+                    emptyList()
+                )
+            )
+        )
+        assertFalse(
+            MovieBoxWebContract.hasValidStreams(
+                MovieBoxWebPlay(
+                    listOf(MovieBoxWebStream("2", "http://insecure.example/v.mp4", "720p", 720, "1000")),
+                    emptyList()
+                )
+            )
+        )
+        assertTrue(
+            MovieBoxWebContract.hasValidStreams(
+                MovieBoxWebPlay(
+                    listOf(MovieBoxWebStream("3", "https://bcdn.example/720.mp4", "720p", 720, "123456789")),
+                    emptyList()
+                )
+            )
+        )
+    }
+
+    @Test
+    fun emptyStreamsArrayIsNotUsablePlayback() {
+        val json = play("")
+        val result = MovieBoxWebContract.parsePlay(json, season = 1, episode = 1)
+        assertTrue(result.streams.isEmpty())
+        assertFalse(MovieBoxWebContract.hasValidStreams(result))
     }
 
     @Test

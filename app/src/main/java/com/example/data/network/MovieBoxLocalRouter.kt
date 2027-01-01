@@ -1671,9 +1671,11 @@ class MovieBoxLocalRouter(private val context: Context) {
 
                         var webCaptions: List<MovieBoxWebCaption> = emptyList()
 
-                        if (webPlay != null) {
+                        if (webPlay != null && MovieBoxWebContract.hasValidStreams(webPlay)) {
                             webCaptions = webPlay.captions
-                            streams = webPlay.streams.map { ws ->
+                            streams = webPlay.streams
+                                .filter { MovieBoxWebContract.isHttpsUrl(it.url) && !MovieBoxWebContract.isPlaceholderUrl(it.url) }
+                                .map { ws ->
                                 mapOf<String, Any?>(
                                     "quality" to ws.quality,
                                     "url" to ws.url,
@@ -2700,6 +2702,11 @@ class MovieBoxLocalRouter(private val context: Context) {
                         val sortedResolutionsList = effectiveResolutions.distinct().sortedDescending()
                         val resolutionsStr = sortedResolutionsList.joinToString(",")
 
+                        if (workingUrl.isNotEmpty() && MovieBoxWebContract.isPlaceholderUrl(workingUrl)) {
+                            Log.w("LocalMovieBoxServer", "Blocking placeholder stream URL from playback response: $workingUrl")
+                            workingUrl = ""
+                        }
+
                         val finalStreamList = mutableListOf<Map<String, Any?>>()
                         if (workingUrl.isNotEmpty()) {
                             // First item is always Auto
@@ -2722,6 +2729,9 @@ class MovieBoxLocalRouter(private val context: Context) {
                                     continue
                                 }
                                 val streamUrl = matchingDistinct?.get("url")?.toString() ?: workingUrl
+                                if (MovieBoxWebContract.isPlaceholderUrl(streamUrl)) {
+                                    continue
+                                }
                                 val streamCookie = matchingDistinct?.get("cookie")?.toString() ?: workingCookie
                                 finalStreamList.add(mapOf(
                                     "quality" to "${res}p",
@@ -2732,11 +2742,17 @@ class MovieBoxLocalRouter(private val context: Context) {
                             }
                         }
 
+                        val hasPlayableStream = workingUrl.isNotEmpty() && finalStreamList.isNotEmpty()
+                        if (!hasPlayableStream) {
+                            Log.w("LocalMovieBoxServer", "No valid stream available for $finalSubjectId")
+                        }
+
                         val responseBody = mapOf(
-                            "code" to 0,
-                            "url" to workingUrl,
+                            "code" to (if (hasPlayableStream) 0 else -1),
+                            "message" to (if (hasPlayableStream) "ok" else "No valid stream available from MovieBox."),
+                            "url" to (if (hasPlayableStream) workingUrl else ""),
                             "quality" to quality,
-                            "cookie" to workingCookie,
+                            "cookie" to (if (hasPlayableStream) workingCookie else ""),
                             "resolutions" to resolutionsStr,
                             "streamList" to finalStreamList,
                             "subtitles" to sortedSubtitles
@@ -3903,9 +3919,9 @@ class MovieBoxLocalRouter(private val context: Context) {
             detailPath
         ) ?: return null
         val play = MovieBoxWebContract.parsePlay(playJson, season, episode)
-        if (play.streams.isEmpty()) {
-            Log.i("LocalMovieBoxServer", "Web playback has no full stream for $subjectId (restricted=${play.restricted})")
-            return play
+        if (!MovieBoxWebContract.hasValidStreams(play)) {
+            Log.i("LocalMovieBoxServer", "Web playback has no full stream for $subjectId (restricted=${play.restricted}); not treating as success")
+            return null
         }
         val streamId = play.streams.firstOrNull()?.id.orEmpty()
         val captions = if (streamId.isNotEmpty()) {

@@ -49,6 +49,12 @@ object MovieBoxWebContract {
         return DUMMY_MARKERS.any { lower.contains(it) }
     }
 
+    /** Returns true only when a resolved web play object contains at least one usable non-placeholder stream. */
+    fun hasValidStreams(play: MovieBoxWebPlay?): Boolean {
+        if (play == null) return false
+        return play.streams.any { isHttpsUrl(it.url) && !isPlaceholderUrl(it.url) }
+    }
+
     fun isHttpsUrl(raw: String?): Boolean {
         val text = raw?.trim().orEmpty()
         if (text.isEmpty() || text.length > 4096) return false

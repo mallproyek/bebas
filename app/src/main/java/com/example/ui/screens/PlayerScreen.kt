@@ -268,7 +268,10 @@ fun PlayerScreen(viewModel: MovieViewModel) {
 
     val selectedStream = viewModel.selectedStream
     val rawUrl = selectedStream?.url ?: ""
-    val streamUrl = if (rawUrl == "https://macdn.aoneroom.com/other/2026/09/04/b164fbfb4347792950bdfbfb563d39d9.mp4") "" else rawUrl
+    val streamUrl = if (
+        rawUrl.isBlank() ||
+        (!viewModel.isAniFam && !viewModel.isCastle && com.example.data.network.MovieBoxWebContract.isPlaceholderUrl(rawUrl))
+    ) "" else rawUrl
     val selectedCookie = selectedStream?.cookie ?: ""
     val subtitleUrl = viewModel.selectedSubtitle?.url
 
@@ -564,6 +567,17 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     LaunchedEffect(viewModel.currentEpisode?.episodeId, streamUrl) {
         streamRetryKey = viewModel.currentEpisode?.episodeId ?: streamUrl
         streamRetryCount = 0
+    }
+
+    // Show a clear error instead of spinning forever when MovieBox has no valid stream
+    LaunchedEffect(streamUrl, viewModel.isPlaybackLoading, viewModel.isAniFam, viewModel.isCastle, viewModel.currentEpisode?.episodeId) {
+        if (!viewModel.isAniFam && !viewModel.isCastle) {
+            if (streamUrl.isEmpty() && !viewModel.isPlaybackLoading) {
+                playbackError = "No valid stream available from MovieBox."
+            } else if (streamUrl.isNotEmpty() && playbackError == "No valid stream available from MovieBox.") {
+                playbackError = null
+            }
+        }
     }
 
     // Sync native playlist next/prev buttons transitions with ViewModel selections & W2G Live Sync
@@ -1939,7 +1953,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                             }
 
                             // Center Buffering Spinner
-                            if (streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading) {
+                            if ((streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading) && playbackError == null && viewModel.streamRefreshError == null) {
                                 CircularProgressIndicator(
                                     color = CinematicRed,
                                     modifier = Modifier
@@ -2288,7 +2302,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                             }
 
                             // Center Buffering Spinner (if loading)
-                            if (streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading) {
+                            if ((streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading) && playbackError == null && viewModel.streamRefreshError == null) {
                                 CircularProgressIndicator(
                                     color = CinematicRed,
                                     modifier = Modifier
@@ -2544,7 +2558,7 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                     )
                 }
                 // Center loading spinner when controls are hidden and stream is still fetching/buffering
-                if (!isControllerVisible && (streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading)) {
+                if (!isControllerVisible && (streamUrl.isEmpty() || isBuffering || viewModel.isPlaybackLoading) && playbackError == null && viewModel.streamRefreshError == null) {
                     CircularProgressIndicator(
                         color = CinematicRed,
                         modifier = Modifier.align(Alignment.Center)
