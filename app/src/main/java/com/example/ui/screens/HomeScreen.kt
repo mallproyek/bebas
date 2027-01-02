@@ -74,6 +74,8 @@ fun HomeScreen(
     val categoryMovies by viewModel.categoryMovies.collectAsState()
     val categorySections by viewModel.categorySections.collectAsState()
     val favorites by viewModel.favoritesList.collectAsState()
+    val history by viewModel.historyList.collectAsState()
+    var selectedHomeFilter by remember { mutableStateOf("Semua") }
 
     var selectedCatalogSection by remember { mutableStateOf<CategorySection?>(null) }
     var filterSheetConfig by remember { mutableStateOf<Triple<Int, String, String>?>(null) }
@@ -157,6 +159,85 @@ fun HomeScreen(
             }
         }
 
+        // Build unified clean catalog pool for Top 10 & curated Indonesian sections
+        val allPool = remember(trending, categoryMovies, validSections) {
+            buildList {
+                addAll(trending)
+                addAll(categoryMovies)
+                validSections.forEach { addAll(it.items) }
+            }.filter {
+                it.id.isNotBlank() &&
+                it.itemType.uppercase() !in setOf("FILTER", "STAFF") &&
+                (it.poster.isNotBlank() || !it.backdrop.isNullOrBlank())
+            }.distinctBy { it.id.removePrefix("moviebox_").lowercase() }
+        }
+
+        fun matchesAnime(m: MovieSubject): Boolean {
+            val g = m.genres.joinToString(" ").lowercase()
+            val t = m.name.lowercase()
+            val d = m.description.lowercase()
+            return g.contains("anime") || t.contains("anime") || g.contains("animation") || d.contains("japanese")
+        }
+
+        fun matchesDonghua(m: MovieSubject): Boolean {
+            val g = m.genres.joinToString(" ").lowercase()
+            val t = m.name.lowercase()
+            val d = m.description.lowercase()
+            val dub = m.dubs.joinToString(" ").lowercase()
+            return g.contains("donghua") || t.contains("donghua") || d.contains("chinese") || dub.contains("mandarin") || dub.contains("chinese")
+        }
+
+        val filteredPool = remember(allPool, selectedHomeFilter) {
+            when (selectedHomeFilter) {
+                "Anime" -> allPool.filter { matchesAnime(it) }.ifEmpty { allPool }
+                "Donghua" -> allPool.filter { matchesDonghua(it) }.ifEmpty { allPool }
+                "Film" -> allPool.filter { !it.isTvShow }.ifEmpty { allPool }
+                "Series" -> allPool.filter { it.isTvShow }.ifEmpty { allPool }
+                else -> allPool
+            }
+        }
+
+        val topTenItems = remember(trending, filteredPool, allPool) {
+            (trending.filter { it.id.isNotBlank() && (it.poster.isNotBlank() || !it.backdrop.isNullOrBlank()) } +
+                filteredPool + allPool)
+                .distinctBy { it.id.removePrefix("moviebox_").lowercase() }
+                .take(10)
+        }
+
+        val newReleasesItems = remember(filteredPool) {
+            filteredPool
+                .sortedByDescending { it.year?.filter { c -> c.isDigit() }?.take(4)?.toIntOrNull() ?: 0 }
+                .take(16)
+        }
+
+        val popularMoviesItems = remember(allPool) {
+            allPool.filter { !it.isTvShow }.take(16)
+        }
+
+        val popularSeriesItems = remember(allPool) {
+            allPool.filter { it.isTvShow && !matchesAnime(it) && !matchesDonghua(it) }.take(16)
+        }
+
+        val popularAnimeItems = remember(allPool) {
+            allPool.filter { matchesAnime(it) }.take(16)
+        }
+
+        val popularDonghuaItems = remember(allPool) {
+            allPool.filter { matchesDonghua(it) }.take(16)
+        }
+
+        val recommendedItems = remember(allPool, topTenItems) {
+            val topIds = topTenItems.map { it.id.removePrefix("moviebox_").lowercase() }.toSet()
+            allPool.filterNot { it.id.removePrefix("moviebox_").lowercase() in topIds }
+                .ifEmpty { allPool }
+                .take(16)
+        }
+
+        val heroItems = remember(bannerMovies, filteredPool, selectedHomeFilter) {
+            if (selectedHomeFilter == "Semua") bannerMovies
+            else filteredPool.take(6).ifEmpty { bannerMovies }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -170,15 +251,53 @@ fun HomeScreen(
                 .hazeSource(state = localHazeState),
             contentPadding = PaddingValues(bottom = 128.dp)
         ) {
-            // Hero Slider/Banner Section (Auto-cycling Carousel, Euthopiar OLED style)
-            if (bannerMovies.isNotEmpty()) {
-                item {
-                    val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { bannerMovies.size })
+            // 1. Category Navigation (Semua, Anime, Donghua, Film, Series) below Header
+            item(key = "home_category_nav") {
+                val filterTabs = listOf("Semua", "Anime", "Donghua", "Film", "Series")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(top = 56.dp, bottom = 6.dp)
+                ) {
+                    items(filterTabs) { label ->
+                        val isSelected = selectedHomeFilter == label
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clickable { selectedHomeFilter = label }
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isSelected) Color.White else TextTertiary,
+                                fontSize = if (isSelected) 15.sp else 14.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) Color.White else Color.Transparent)
+                            )
+                        }
+                    }
+                }
+            }
 
-                    LaunchedEffect(pagerState, bannerMovies) {
-                        while (bannerMovies.isNotEmpty()) {
-                            kotlinx.coroutines.delay(4500)
-                            val nextPage = (pagerState.currentPage + 1) % bannerMovies.size
+            // 2. Hero Banner (Full-bleed Carousel, Euthopiar OLED style)
+            if (heroItems.isNotEmpty()) {
+                item(key = "home_hero") {
+                    val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { heroItems.size })
+
+                    LaunchedEffect(pagerState, heroItems) {
+                        while (heroItems.isNotEmpty()) {
+                            kotlinx.coroutines.delay(5000)
+                            val nextPage = (pagerState.currentPage + 1) % heroItems.size
                             pagerState.animateScrollToPage(nextPage)
                         }
                     }
@@ -186,13 +305,13 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(470.dp)
+                            .height(430.dp)
                     ) {
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize()
                         ) { page ->
-                            val heroMovie = bannerMovies[page]
+                            val heroMovie = heroItems[page]
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -335,11 +454,11 @@ fun HomeScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.PlayArrow,
-                                                contentDescription = "Play",
+                                                contentDescription = "Putar",
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Play", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                            Text("Putar", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                         }
 
                                         OutlinedButton(
@@ -355,11 +474,11 @@ fun HomeScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.Info,
-                                                contentDescription = "Details",
+                                                contentDescription = "Detail",
                                                 modifier = Modifier.size(18.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Details", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                            Text("Detail", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                         }
 
                                         Box(
@@ -377,7 +496,7 @@ fun HomeScreen(
                                         ) {
                                             Icon(
                                                 imageVector = if (isFav) Icons.Filled.Check else Icons.Filled.Add,
-                                                contentDescription = if (isFav) "In Watchlist" else "Add to Watchlist",
+                                                contentDescription = if (isFav) "Tersimpan di Daftar Tonton" else "Tambah ke Daftar Tonton",
                                                 tint = Color.White,
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -388,7 +507,7 @@ fun HomeScreen(
                         }
 
                         // Vertical pagination dots on the far right edge
-                        if (bannerMovies.size > 1) {
+                        if (heroItems.size > 1) {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(5.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -396,7 +515,7 @@ fun HomeScreen(
                                     .align(Alignment.CenterEnd)
                                     .padding(end = 10.dp)
                             ) {
-                                repeat(bannerMovies.size.coerceAtMost(8)) { idx ->
+                                repeat(heroItems.size.coerceAtMost(8)) { idx ->
                                     val active = pagerState.currentPage == idx
                                     Box(
                                         modifier = Modifier
@@ -412,46 +531,82 @@ fun HomeScreen(
                 }
             }
 
-            // 2. Category Tabs with subtle dot indicator (immediately beneath Hero)
-            item {
-                Column(modifier = Modifier.padding(top = 6.dp)) {
-                    val categories by viewModel.activeCategories.collectAsState()
-
-                    LaunchedEffect(categories) {
-                        if (categories.isNotEmpty() && categories.none { it.first == viewModel.selectedCategoryTab }) {
-                            viewModel.loadCategoryList(categories.first().first)
-                        }
-                    }
-
-                    if (categories.size > 1) {
+            // 3. Continue Watching (Lanjutkan Menonton)
+            if (history.isNotEmpty()) {
+                item(key = "home_continue_watching") {
+                    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                        com.example.ui.components.EuthopiarSectionHeader(
+                            title = "Lanjutkan Menonton"
+                        )
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 20.dp),
-                            horizontalArrangement = if (categories.size <= 5) Arrangement.SpaceBetween else Arrangement.spacedBy(22.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(categories) { cat ->
-                                val isSelected = viewModel.selectedCategoryTab == cat.first
+                            items(history.take(10), key = { "cw_${it.id}" }) { entry ->
+                                val progress = if (entry.totalTime > 0L) {
+                                    (entry.seeTime.toFloat() / entry.totalTime.toFloat()).coerceIn(0f, 1f)
+                                } else 0f
                                 Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
-                                        .clickable { viewModel.loadCategoryList(cat.first) }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        .width(210.dp)
+                                        .clickable {
+                                            viewModel.selectSubject(
+                                                MovieSubject(
+                                                    id = entry.subjectId,
+                                                    name = entry.name,
+                                                    poster = entry.poster,
+                                                    backdrop = entry.poster,
+                                                    isTvShow = entry.isTvShow
+                                                )
+                                            )
+                                        }
                                 ) {
-                                    Text(
-                                        text = cat.second,
-                                        color = if (isSelected) Color.White else TextTertiary,
-                                        fontSize = if (isSelected) 16.sp else 15.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1
-                                    )
-                                    Spacer(modifier = Modifier.height(5.dp))
                                     Box(
                                         modifier = Modifier
-                                            .size(4.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isSelected) Color.White else Color.Transparent)
+                                            .fillMaxWidth()
+                                            .height(118.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(ObsidianCard)
+                                            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                                    ) {
+                                        AsyncImage(
+                                            model = entry.poster,
+                                            contentDescription = entry.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        if (progress > 0f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .fillMaxWidth()
+                                                    .height(3.dp)
+                                                    .background(Color.White.copy(alpha = 0.22f))
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth(progress)
+                                                        .fillMaxHeight()
+                                                        .background(CinematicRed)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = stripEmojis(entry.name),
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sub = if (entry.episode > 0) "Episode ${entry.episode}" else "Film"
+                                    Text(
+                                        text = sub,
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -460,89 +615,87 @@ fun HomeScreen(
                 }
             }
 
-            // 3. Top 10 Today row (Euthopiar CinemaOutline etched numerals, zero glow)
-            val topTenItems = when {
-                trending.isNotEmpty() -> trending.take(10)
-                categoryMovies.isNotEmpty() -> categoryMovies.take(10)
-                validSections.isNotEmpty() -> validSections.first().items.take(10)
-                else -> emptyList()
-            }
+            // 4. Top 10 Today (10 Teratas Hari Ini — full 10 unique items)
             if (topTenItems.isNotEmpty()) {
                 item(key = "home_top_ten") {
                     EuthopiarTopTenRow(
                         items = topTenItems,
+                        title = "10 Teratas Hari Ini",
+                        subtitle = "Diperbarui setiap hari",
                         onItemClick = { viewModel.selectSubject(it) }
                     )
                 }
             }
 
-            // 4. OTT Platform Icons row (MovieBox & Castle separated)
-            if (viewModel.isMovieBox) {
-                item {
-                    OttPlatformRow(
-                        platforms = TmdbOttService.movieBoxPlatforms,
-                        onPlatformClick = { platform ->
-                            selectedOttPlatform = platform
-                        }
-                    )
-                }
-            } else if (viewModel.isCastle) {
-                item {
-                    OttPlatformRow(
-                        platforms = TmdbOttService.castlePlatforms,
-                        onPlatformClick = { platform ->
-                            selectedOttPlatform = platform
-                        }
+            // 5. Rilis Terbaru (New Releases)
+            if (newReleasesItems.isNotEmpty()) {
+                item(key = "home_new_releases") {
+                    EuthopiarContentRow(
+                        title = "Rilis Terbaru",
+                        items = newReleasesItems,
+                        onItemClick = { viewModel.selectSubject(it) }
                     )
                 }
             }
 
-            // Category Content & Thematic Sections (rendered with Euthopiar ContentRow + Split-Ledger MediaCard)
-            if (validSections.isNotEmpty()) {
-                validSections.forEachIndexed { index, section ->
-                    val playableItems = section.items.filter { item ->
-                        val iType = item.itemType.uppercase()
-                        iType != "FILTER" && iType != "STAFF" && item.id.isNotBlank() &&
-                            (item.poster.isNotBlank() || !item.backdrop.isNullOrBlank())
-                    }
-                    if (playableItems.isNotEmpty()) {
-                        item(key = "section_${index}_${section.title}") {
-                            EuthopiarContentRow(
-                                title = stripEmojis(section.title),
-                                items = playableItems,
-                                onSeeAll = { selectedCatalogSection = section },
-                                onItemClick = { clicked -> viewModel.selectSubject(clicked) }
-                            )
-                        }
-                    }
+            // 6. Film Populer (Popular Movies)
+            if (popularMoviesItems.isNotEmpty()) {
+                item(key = "home_popular_movies") {
+                    EuthopiarContentRow(
+                        title = "Film Populer",
+                        items = popularMoviesItems,
+                        onItemClick = { viewModel.selectSubject(it) }
+                    )
                 }
-            } else {
-                val singleList = categoryMovies
-                if (singleList.isNotEmpty()) {
-                    val chunked = singleList.chunked(3)
-                    items(chunked) { rowItems ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            rowItems.forEach { movie ->
-                                Box(modifier = Modifier.weight(1f)) {
-                                    EuthopiarMediaCard(
-                                        item = movie,
-                                        onClick = { viewModel.selectSubject(movie) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        cardWidth = 120.dp
-                                    )
-                                }
-                            }
-                            repeat(3 - rowItems.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                        }
-                    }
-                } else if (viewModel.isCategoryLoading) {
+            }
+
+            // 7. Serial TV Populer (Popular TV Series)
+            if (popularSeriesItems.isNotEmpty()) {
+                item(key = "home_popular_series") {
+                    EuthopiarContentRow(
+                        title = "Serial TV Populer",
+                        items = popularSeriesItems,
+                        onItemClick = { viewModel.selectSubject(it) }
+                    )
+                }
+            }
+
+            // 8. Anime Populer (Popular Anime)
+            if (popularAnimeItems.isNotEmpty()) {
+                item(key = "home_popular_anime") {
+                    EuthopiarContentRow(
+                        title = "Anime Populer",
+                        items = popularAnimeItems,
+                        onItemClick = { viewModel.selectSubject(it) }
+                    )
+                }
+            }
+
+            // 9. Donghua Populer (Popular Donghua)
+            if (popularDonghuaItems.isNotEmpty()) {
+                item(key = "home_popular_donghua") {
+                    EuthopiarContentRow(
+                        title = "Donghua Populer",
+                        items = popularDonghuaItems,
+                        onItemClick = { viewModel.selectSubject(it) }
+                    )
+                }
+            }
+
+            // 10. Rekomendasi Untukmu (Recommended for You)
+            if (recommendedItems.isNotEmpty()) {
+                item(key = "home_recommended") {
+                    EuthopiarContentRow(
+                        title = "Rekomendasi Untukmu",
+                        items = recommendedItems,
+                        onItemClick = { viewModel.selectSubject(it) }
+                    )
+                }
+            }
+
+            // Fallback when catalog is empty or loading
+            if (allPool.isEmpty()) {
+                if (viewModel.isCategoryLoading) {
                     item {
                         Box(
                             modifier = Modifier

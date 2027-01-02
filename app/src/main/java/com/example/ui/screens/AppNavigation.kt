@@ -1161,14 +1161,14 @@ private fun KuneplayFloatingNavbar(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val navItems = if (isForceUpdateActive) {
-                    listOf(Triple("library", "Library", Pair(Icons.Filled.Bookmark, Icons.Outlined.Bookmark)))
+                    listOf(Triple("library", "Koleksi", Pair(Icons.Filled.Bookmark, Icons.Outlined.Bookmark)))
                 } else {
                     listOf(
-                        Triple("home", "Home", Pair(Icons.Filled.Home, Icons.Outlined.Home)),
+                        Triple("home", "Beranda", Pair(Icons.Filled.Home, Icons.Outlined.Home)),
                         Triple("jadwal", "Jadwal", Pair(Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth)),
                         Triple("search", "Jelajahi", Pair(Icons.Filled.Search, Icons.Outlined.Search)),
                         Triple("livetv", "Live", Pair(Icons.Filled.LiveTv, Icons.Outlined.LiveTv)),
-                        Triple("library", "Library", Pair(Icons.Filled.Bookmark, Icons.Outlined.Bookmark))
+                        Triple("library", "Koleksi", Pair(Icons.Filled.Bookmark, Icons.Outlined.Bookmark))
                     )
                 }
 
@@ -1214,7 +1214,7 @@ private fun KuneplayFloatingNavbar(
                 ) {
                     Icon(
                         imageVector = if (isProfileSelected) Icons.Filled.Person else Icons.Outlined.Person,
-                        contentDescription = "Profile",
+                        contentDescription = "Profil",
                         tint = if (isProfileSelected) Color.White else Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(24.dp)
                     )
@@ -1232,9 +1232,9 @@ private fun LibraryHubScreen(
 ) {
     var currentTab by remember(initialTab) { mutableStateOf(initialTab) }
     val tabs = listOf(
-        "watchlist" to "Watchlist",
-        "history" to "History",
-        "downloads" to "Downloads"
+        "watchlist" to "Daftar Tonton",
+        "history" to "Riwayat",
+        "downloads" to "Unduhan"
     )
 
     Column(
@@ -1258,7 +1258,7 @@ private fun LibraryHubScreen(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-                text = "Library",
+                text = "Koleksi",
                 color = TextPrimary,
                 fontSize = 21.sp,
                 fontWeight = FontWeight.Bold

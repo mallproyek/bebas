@@ -169,14 +169,14 @@ fun EuthopiarSectionHeader(
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "See all",
+                    text = "Lihat semua",
                     color = TextSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowRight,
-                    contentDescription = "See all",
+                    contentDescription = "Lihat semua",
                     tint = TextSecondary,
                     modifier = Modifier.size(18.dp)
                 )
@@ -418,8 +418,8 @@ fun EuthopiarTopTenRow(
     items: List<MovieSubject>,
     onItemClick: (MovieSubject) -> Unit,
     modifier: Modifier = Modifier,
-    title: String = "Top 10 today",
-    subtitle: String = "Updated daily"
+    title: String = "10 Teratas Hari Ini",
+    subtitle: String = "Diperbarui setiap hari"
 ) {
     val topItems = remember(items) {
         items.filter { it.id.isNotBlank() && (it.poster.isNotBlank() || !it.backdrop.isNullOrBlank()) }
