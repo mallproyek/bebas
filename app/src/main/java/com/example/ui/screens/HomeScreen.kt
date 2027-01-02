@@ -430,13 +430,11 @@ fun HomeScreen(viewModel: MovieViewModel) {
             }
 
             // 3. Top 10 Today row with giant crimson numerals behind posters
-            val topTenItems = remember(trending, categoryMovies, validSections) {
-                when {
-                    trending.isNotEmpty() -> trending.take(10)
-                    categoryMovies.isNotEmpty() -> categoryMovies.take(10)
-                    validSections.isNotEmpty() -> validSections.first().items.take(10)
-                    else -> emptyList()
-                }
+            val topTenItems = when {
+                trending.isNotEmpty() -> trending.take(10)
+                categoryMovies.isNotEmpty() -> categoryMovies.take(10)
+                validSections.isNotEmpty() -> validSections.first().items.take(10)
+                else -> emptyList()
             }
             if (topTenItems.isNotEmpty()) {
                 item {
