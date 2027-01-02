@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
@@ -125,12 +128,18 @@ fun HomeScreen(viewModel: MovieViewModel) {
     } else if (viewModel.isDashboardLoading || (viewModel.isCategoryLoading && bannerMovies.isEmpty() && validSections.isEmpty() && categoryMovies.isEmpty())) {
         DashboardShimmerScreen()
     } else {
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ObsidianDark)
         ) {
-            // Hero Slider/Banner Section (Auto-cycling Carousel)
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianDark),
+            contentPadding = PaddingValues(bottom = 112.dp)
+        ) {
+            // Hero Slider/Banner Section (Auto-cycling Carousel, Euthopiar OLED style)
             if (bannerMovies.isNotEmpty()) {
                 item {
                     val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { bannerMovies.size })
@@ -146,7 +155,7 @@ fun HomeScreen(viewModel: MovieViewModel) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(420.dp)
+                            .height(470.dp)
                     ) {
                         androidx.compose.foundation.pager.HorizontalPager(
                             state = pagerState,
@@ -183,19 +192,19 @@ fun HomeScreen(viewModel: MovieViewModel) {
                                     modifier = Modifier.fillMaxSize()
                                 )
 
-                                // Multi-stop gradient: soft top vignette + deep bottom fade
+                                // Multi-stop OLED fade scrim
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(
                                             Brush.verticalGradient(
-                                                colors = listOf(
-                                                    Color.Black.copy(alpha = 0.45f),
-                                                    Color.Transparent,
-                                                    Color.Transparent,
-                                                    ObsidianDark.copy(alpha = 0.5f),
-                                                    ObsidianDark.copy(alpha = 0.85f),
-                                                    ObsidianDark
+                                                colorStops = arrayOf(
+                                                    0.00f to Color.Black.copy(alpha = 0.55f),
+                                                    0.22f to Color.Transparent,
+                                                    0.48f to Color.Transparent,
+                                                    0.72f to Color.Black.copy(alpha = 0.55f),
+                                                    0.88f to Color.Black.copy(alpha = 0.88f),
+                                                    1.00f to ObsidianDark
                                                 )
                                             )
                                         )
@@ -204,14 +213,27 @@ fun HomeScreen(viewModel: MovieViewModel) {
                                 Column(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
-                                        .padding(start = 16.dp, end = 16.dp, bottom = 18.dp)
+                                        .padding(start = 16.dp, end = 34.dp, bottom = 18.dp)
                                 ) {
-                                    // Metadata Row (Year & Rating, without distracting red badge)
-                                    val hasMetadata = !heroMovie.year.isNullOrBlank() || !heroMovie.rating.isNullOrBlank()
+                                    // Hero Title
+                                    Text(
+                                        text = heroMovie.name,
+                                        fontSize = 30.sp,
+                                        lineHeight = 34.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = TextPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Compact Metadata Row (Year • Type • IMDb badge • Rating)
+                                    val hasMetadata = !heroMovie.year.isNullOrBlank() || !heroMovie.rating.isNullOrBlank() || heroMovie.genres.isNotEmpty()
                                     if (hasMetadata) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             if (!heroMovie.year.isNullOrBlank()) {
                                                 Text(
@@ -221,58 +243,64 @@ fun HomeScreen(viewModel: MovieViewModel) {
                                                     color = TextSecondary
                                                 )
                                             }
-
-                                            if (!heroMovie.year.isNullOrBlank() && !heroMovie.rating.isNullOrBlank()) {
-                                                Text(text = "•", fontSize = 12.sp, color = TextSecondary)
+                                            if (!heroMovie.year.isNullOrBlank() && heroMovie.genres.isNotEmpty()) {
+                                                Text(text = "•", fontSize = 12.sp, color = TextTertiary)
                                             }
-
-                                            if (!heroMovie.rating.isNullOrBlank()) {
+                                            if (heroMovie.genres.isNotEmpty()) {
                                                 Text(
-                                                    text = "★ ${heroMovie.rating}",
+                                                    text = heroMovie.genres.first(),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = TextSecondary,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            if (!heroMovie.rating.isNullOrBlank()) {
+                                                Text(text = "•", fontSize = 12.sp, color = TextTertiary)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(ImdbGold)
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "IMDb",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = Color.Black
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "${heroMovie.rating}/10",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = Color(0xFFFFC107)
+                                                    color = TextPrimary
                                                 )
                                             }
                                         }
-                                        Spacer(modifier = Modifier.height(6.dp))
                                     }
 
-                                    // Hero Title
-                                    Text(
-                                        text = heroMovie.name,
-                                        fontSize = 26.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = TextPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Spacer(modifier = Modifier.height(16.dp))
 
-                                    // Genre Row
-                                    if (heroMovie.genres.isNotEmpty()) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = heroMovie.genres.joinToString(" • "),
-                                            fontSize = 13.sp,
-                                            color = TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                    // Euthopiar-style Action Row: Solid White Play + Outlined Details + Circular Watchlist "+"
+                                    val isFav = favorites.any {
+                                        it.id == heroMovie.id || it.id == "moviebox_${heroMovie.id}" ||
+                                        it.id.removePrefix("moviebox_") == heroMovie.id.removePrefix("moviebox_")
                                     }
-
-                                    Spacer(modifier = Modifier.height(14.dp))
-
-                                    // Dual Action Buttons (Play + Watchlist)
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        // Primary Play Button
                                         Button(
                                             onClick = { viewModel.selectSubject(heroMovie) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = CinematicRed),
-                                            shape = RoundedCornerShape(24.dp),
-                                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = Color.White,
+                                                contentColor = Color.Black
+                                            ),
+                                            shape = CircleShape,
+                                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                                            modifier = Modifier.weight(1f).height(46.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.PlayArrow,
@@ -280,37 +308,72 @@ fun HomeScreen(viewModel: MovieViewModel) {
                                                 modifier = Modifier.size(20.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Play", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            Text("Play", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                         }
 
-                                        // Secondary Watchlist Button
-                                        val isFav = favorites.any {
-                                            it.id == heroMovie.id || it.id == "moviebox_${heroMovie.id}" ||
-                                            it.id.removePrefix("moviebox_") == heroMovie.id.removePrefix("moviebox_")
-                                        }
                                         OutlinedButton(
-                                            onClick = { viewModel.toggleFavorite(heroMovie) },
-                                            shape = RoundedCornerShape(24.dp),
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                                            onClick = { viewModel.selectSubject(heroMovie) },
+                                            shape = CircleShape,
+                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                                             colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = Color.White.copy(alpha = 0.12f),
+                                                containerColor = Color.Black.copy(alpha = 0.45f),
                                                 contentColor = Color.White
                                             ),
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                                            modifier = Modifier.height(46.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Info,
+                                                contentDescription = "Details",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Details", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                        }
+
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(46.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isFav) CinematicRed.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.45f))
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = if (isFav) CinematicRed else Color.White.copy(alpha = 0.24f),
+                                                    shape = CircleShape
+                                                )
+                                                .clickable { viewModel.toggleFavorite(heroMovie) }
                                         ) {
                                             Icon(
                                                 imageVector = if (isFav) Icons.Filled.Check else Icons.Filled.Add,
                                                 contentDescription = if (isFav) "In Watchlist" else "Add to Watchlist",
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = if (isFav) "In Watchlist" else "Watchlist",
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 14.sp
+                                                tint = Color.White,
+                                                modifier = Modifier.size(20.dp)
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // Vertical pagination dots on the far right edge
+                        if (bannerMovies.size > 1) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 10.dp)
+                            ) {
+                                repeat(bannerMovies.size.coerceAtMost(8)) { idx ->
+                                    val active = pagerState.currentPage == idx
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(if (active) 16.dp else 6.dp)
+                                            .clip(CircleShape)
+                                            .background(if (active) Color.White else Color.White.copy(alpha = 0.35f))
+                                    )
                                 }
                             }
                         }
@@ -318,7 +381,73 @@ fun HomeScreen(viewModel: MovieViewModel) {
                 }
             }
 
-            // 2. OTT Platform Icons row (MovieBox & Castle separated)
+            // 2. Category Tabs with subtle dot indicator (immediately beneath Hero)
+            item {
+                Column(modifier = Modifier.padding(top = 6.dp)) {
+                    val categories by viewModel.activeCategories.collectAsState()
+
+                    LaunchedEffect(categories) {
+                        if (categories.isNotEmpty() && categories.none { it.first == viewModel.selectedCategoryTab }) {
+                            viewModel.loadCategoryList(categories.first().first)
+                        }
+                    }
+
+                    if (categories.size > 1) {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = if (categories.size <= 5) Arrangement.SpaceBetween else Arrangement.spacedBy(22.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                        ) {
+                            items(categories) { cat ->
+                                val isSelected = viewModel.selectedCategoryTab == cat.first
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clickable { viewModel.loadCategoryList(cat.first) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = cat.second,
+                                        color = if (isSelected) Color.White else TextTertiary,
+                                        fontSize = if (isSelected) 16.sp else 15.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1
+                                    )
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(4.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isSelected) Color.White else Color.Transparent)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Top 10 Today row with giant crimson numerals behind posters
+            val topTenItems = remember(trending, categoryMovies, validSections) {
+                when {
+                    trending.isNotEmpty() -> trending.take(10)
+                    categoryMovies.isNotEmpty() -> categoryMovies.take(10)
+                    validSections.isNotEmpty() -> validSections.first().items.take(10)
+                    else -> emptyList()
+                }
+            }
+            if (topTenItems.isNotEmpty()) {
+                item {
+                    KuneplayTopTenRow(
+                        items = topTenItems,
+                        onItemClick = { viewModel.selectSubject(it) }
+                    )
+                }
+            }
+
+            // 4. OTT Platform Icons row (MovieBox & Castle separated)
             if (viewModel.isMovieBox) {
                 item {
                     OttPlatformRow(
@@ -336,43 +465,6 @@ fun HomeScreen(viewModel: MovieViewModel) {
                             selectedOttPlatform = platform
                         }
                     )
-                }
-            }
-
-            // Horizontal Category filter chips (Immediately beneath OTT Row)
-            item {
-                Column(modifier = Modifier.padding(top = 16.dp)) {
-                    val categories by viewModel.activeCategories.collectAsState()
-
-                    LaunchedEffect(categories) {
-                        if (categories.isNotEmpty() && categories.none { it.first == viewModel.selectedCategoryTab }) {
-                            viewModel.loadCategoryList(categories.first().first)
-                        }
-                    }
-
-                    // Hide category tab row when only 1 category exists
-                    if (categories.size > 1) {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = if (categories.size <= 4) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-                        ) {
-                            items(categories) { cat ->
-                                FilterChip(
-                                    selected = viewModel.selectedCategoryTab == cat.first,
-                                    onClick = { viewModel.loadCategoryList(cat.first) },
-                                    label = { Text(cat.second) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = CinematicRed,
-                                        selectedLabelColor = Color.White,
-                                        containerColor = ObsidianCard,
-                                        labelColor = TextSecondary
-                                    ),
-                                    border = null
-                                )
-                            }
-                        }
-                    }
                 }
             }
 
@@ -531,10 +623,38 @@ fun HomeScreen(viewModel: MovieViewModel) {
             }
         }
 
-            // Bottom space padding
+            // Bottom space padding for floating glass pill nav
             item {
-                Spacer(modifier = Modifier.height(80.dp))
+                Spacer(modifier = Modifier.height(100.dp))
             }
+        }
+
+        // Sticky translucent top header bar: uppercase "KUNEPLAY" wordmark
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = 0.72f),
+                            Color.Black.copy(alpha = 0.28f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "KUNEPLAY",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 3.5.sp
+            )
+        }
         }
     }
 
@@ -588,6 +708,134 @@ fun HomeScreen(viewModel: MovieViewModel) {
             },
             onDismiss = { selectedStaffItem = null }
         )
+    }
+}
+
+/**
+ * Euthopiar-inspired "Top 10 today" Row with giant crimson numerals peeking behind rounded 2:3 posters.
+ */
+@Composable
+fun KuneplayTopTenRow(
+    items: List<MovieSubject>,
+    onItemClick: (MovieSubject) -> Unit
+) {
+    if (items.isEmpty()) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp, bottom = 6.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(CinematicRed)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = "Top 10 today",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                Text(
+                    text = "Updated daily",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            itemsIndexed(items.take(10), key = { idx, it -> "top10_${idx}_${it.id}" }) { index, movie ->
+                val rank = index + 1
+                val peekWidth = if (rank >= 10) 64.dp else 44.dp
+                Box(
+                    modifier = Modifier
+                        .width(142.dp + peekWidth)
+                        .height(212.dp)
+                        .clickable { onItemClick(movie) }
+                ) {
+                    // Subtle ambient red radial glow behind numeral
+                    Box(
+                        modifier = Modifier
+                            .size(130.dp)
+                            .align(Alignment.BottomStart)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        CinematicRed.copy(alpha = 0.28f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+
+                    // Giant crimson rank numeral
+                    Text(
+                        text = rank.toString(),
+                        fontSize = if (rank >= 10) 94.sp else 112.sp,
+                        fontWeight = FontWeight.Black,
+                        color = CinematicRed.copy(alpha = 0.92f),
+                        letterSpacing = if (rank >= 10) (-8).sp else 0.sp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 2.dp, bottom = 0.dp)
+                    )
+
+                    // Tall rounded 2:3 poster overlapping the right side of the numeral
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(142.dp)
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ObsidianCard)
+                            .border(1.dp, HairlineBorder, RoundedCornerShape(14.dp))
+                    ) {
+                        val optimalUrl = remember(movie.poster) {
+                            com.example.util.ImageOptimizer.getOptimalUrl(movie.poster, 400)
+                        }
+                        AsyncImage(
+                            model = optimalUrl,
+                            contentDescription = movie.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (!movie.rating.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .border(1.dp, HairlineBorder, CircleShape)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "★ ${movie.rating}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ImdbGold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

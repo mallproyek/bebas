@@ -929,134 +929,72 @@ fun MainContent(viewModel: MovieViewModel) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().background(ObsidianDark)) {
         val showMusicShell = viewModel.isMusic && activeTab != "settings" && !isForceUpdateActive
         if (viewModel.isMusic && activeTab == "settings") {
             BackHandler { activeTab = "home" }
         }
-        Scaffold(
-            bottomBar = {
-                if (!showMusicShell && viewModel.playInfo == null && viewModel.playingDownloadedFile == null && !viewModel.isLiveTvPlaying) {
-                    NavigationBar(
-                        containerColor = ObsidianDark,
-                        tonalElevation = 8.dp
-                    ) {
-                        if (!isForceUpdateActive) {
-                            NavigationBarItem(
-                                selected = activeTab == "home",
-                                onClick = { activeTab = "home" },
-                                icon = { Icon(if (activeTab == "home") Icons.Filled.Home else Icons.Outlined.Home, contentDescription = "Home") },
-                                label = { Text("Home", fontSize = 11.sp) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = CinematicRed,
-                                    selectedTextColor = CinematicRed,
-                                    indicatorColor = ObsidianCard,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag("nav_home")
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == "search",
-                                onClick = { activeTab = "search" },
-                                icon = { Icon(if (activeTab == "search") Icons.Filled.Search else Icons.Outlined.Search, contentDescription = "Search") },
-                                label = { Text("Search", fontSize = 11.sp) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = CinematicRed,
-                                    selectedTextColor = CinematicRed,
-                                    indicatorColor = ObsidianCard,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag("nav_search")
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == "livetv",
-                                onClick = { activeTab = "livetv" },
-                                icon = { Icon(if (activeTab == "livetv") Icons.Filled.LiveTv else Icons.Outlined.LiveTv, contentDescription = "Live TV") },
-                                label = { Text("Live TV", fontSize = 11.sp) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = CinematicRed,
-                                    selectedTextColor = CinematicRed,
-                                    indicatorColor = ObsidianCard,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag("nav_livetv")
-                            )
-                        }
+        val showBottomNav = !showMusicShell && viewModel.playInfo == null && viewModel.playingDownloadedFile == null && !viewModel.isLiveTvPlaying
+        val libraryDefaultTab = remember { mutableStateOf("watchlist") }
 
-                        NavigationBarItem(
-                            selected = activeTab == "download",
-                            onClick = { activeTab = "download" },
-                            icon = { Icon(if (activeTab == "download") Icons.Filled.Download else Icons.Outlined.Download, contentDescription = "Download") },
-                            label = { Text("Download", fontSize = 11.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = CinematicRed,
-                                selectedTextColor = CinematicRed,
-                                indicatorColor = ObsidianCard,
-                                unselectedIconColor = TextSecondary,
-                                unselectedTextColor = TextSecondary
-                            ),
-                            modifier = Modifier.testTag("nav_download")
-                        )
-
-                        if (!isForceUpdateActive) {
-                            NavigationBarItem(
-                                selected = activeTab == "settings",
-                                onClick = { activeTab = "settings" },
-                                icon = { Icon(if (activeTab == "settings") Icons.Filled.Settings else Icons.Outlined.Settings, contentDescription = "Settings") },
-                                label = { Text("Settings", fontSize = 11.sp) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = CinematicRed,
-                                    selectedTextColor = CinematicRed,
-                                    indicatorColor = ObsidianCard,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag("nav_settings")
-                            )
-                        }
-                    }
-                }
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(if (viewModel.isLiveTvPlaying || showMusicShell) PaddingValues(0.dp) else innerPadding)
-            ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 if (showMusicShell) {
                     com.example.ui.music.MusicRootShell(
                         movieViewModel = viewModel,
                         onOpenSettings = { activeTab = "settings" }
                     )
                 } else {
-                when (activeTab) {
-                    "home" -> HomeScreen(viewModel)
-                    "search" -> SearchScreen(viewModel)
-                    "livetv" -> LiveTvScreen(viewModel)
-                    "watchlist" -> WatchlistScreen(
-                        viewModel,
-                        onBack = { activeTab = "settings" }
-                    )
-                    "download" -> DownloadScreen(viewModel)
-                    "settings" -> SettingsScreen(
-                        viewModel, 
-                        onNavigateToHistory = { activeTab = "history" },
-                        onNavigateToWatchlist = { activeTab = "watchlist" },
-                        onNavigateToManageCategories = { activeTab = "manage_categories" }
-                    )
-                    "manage_categories" -> ManageCategoriesScreen(
-                        viewModel,
-                        onBack = { activeTab = "settings" }
-                    )
-                    "history" -> HistoryScreen(
-                        viewModel,
-                        onBack = { activeTab = "settings" }
-                    )
+                    when (activeTab) {
+                        "home" -> HomeScreen(viewModel)
+                        "jadwal" -> ScheduleScreen(
+                            onOpenTitle = { title ->
+                                viewModel.searchQuery = title
+                                activeTab = "search"
+                            }
+                        )
+                        "search" -> SearchScreen(viewModel)
+                        "livetv" -> LiveTvScreen(viewModel)
+                        "library" -> LibraryHubScreen(
+                            viewModel = viewModel,
+                            initialTab = libraryDefaultTab.value,
+                            onTabChanged = { libraryDefaultTab.value = it }
+                        )
+                        "watchlist" -> WatchlistScreen(
+                            viewModel,
+                            onBack = { activeTab = "settings" }
+                        )
+                        "download" -> DownloadScreen(viewModel)
+                        "settings" -> SettingsScreen(
+                            viewModel,
+                            onNavigateToHistory = { activeTab = "history" },
+                            onNavigateToWatchlist = { activeTab = "watchlist" },
+                            onNavigateToManageCategories = { activeTab = "manage_categories" }
+                        )
+                        "manage_categories" -> ManageCategoriesScreen(
+                            viewModel,
+                            onBack = { activeTab = "settings" }
+                        )
+                        "history" -> HistoryScreen(
+                            viewModel,
+                            onBack = { activeTab = "settings" }
+                        )
+                    }
                 }
-                }
+            }
+
+            if (showBottomNav) {
+                KuneplayFloatingNavbar(
+                    activeTab = activeTab,
+                    isForceUpdateActive = isForceUpdateActive,
+                    onSelectTab = { tab ->
+                        if (tab == "library" && isForceUpdateActive) {
+                            libraryDefaultTab.value = "downloads"
+                        }
+                        activeTab = tab
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
         }
 
@@ -1162,6 +1100,194 @@ fun MainContent(viewModel: MovieViewModel) {
                 },
                 telegramUrl = ""
             )
+        }
+    }
+}
+
+@Composable
+private fun KuneplayFloatingNavbar(
+    activeTab: String,
+    isForceUpdateActive: Boolean,
+    onSelectTab: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val floorScrim = remember {
+        val stops = Array(16) { idx ->
+            val t = idx / 15f
+            val eased = t * t * t
+            t to Color.Black.copy(alpha = 0.80f * eased)
+        }
+        Brush.verticalGradient(colorStops = stops)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(floorScrim)
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Main frosted-glass floating pill: Home • Jadwal • Jelajahi • Live • Library
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(58.dp)
+                    .clip(CircleShape)
+                    .background(GlassSurfaceNavbar)
+                    .border(1.dp, HairlineBorderStrong, CircleShape)
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val navItems = if (isForceUpdateActive) {
+                    listOf(Triple("library", "Library", Pair(Icons.Filled.Bookmark, Icons.Outlined.Bookmark)))
+                } else {
+                    listOf(
+                        Triple("home", "Home", Pair(Icons.Filled.Home, Icons.Outlined.Home)),
+                        Triple("jadwal", "Jadwal", Pair(Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth)),
+                        Triple("search", "Jelajahi", Pair(Icons.Filled.Search, Icons.Outlined.Search)),
+                        Triple("livetv", "Live", Pair(Icons.Filled.LiveTv, Icons.Outlined.LiveTv)),
+                        Triple("library", "Library", Pair(Icons.Filled.Bookmark, Icons.Outlined.Bookmark))
+                    )
+                }
+
+                navItems.forEach { (key, label, icons) ->
+                    val selected = activeTab == key ||
+                        (key == "library" && (activeTab == "download" || activeTab == "watchlist" || activeTab == "history"))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(if (selected) Color.White else Color.Transparent)
+                            .clickable { onSelectTab(key) }
+                            .testTag("nav_$key")
+                    ) {
+                        Icon(
+                            imageVector = if (selected) icons.first else icons.second,
+                            contentDescription = label,
+                            tint = if (selected) Color.Black else Color.White.copy(alpha = 0.72f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+
+            // Detached circular Profile button on the right
+            if (!isForceUpdateActive) {
+                val isProfileSelected = activeTab == "settings" || activeTab == "manage_categories"
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(GlassSurfaceNavbar)
+                        .border(
+                            width = if (isProfileSelected) 2.dp else 1.dp,
+                            color = if (isProfileSelected) Color.White else HairlineBorderStrong,
+                            shape = CircleShape
+                        )
+                        .clickable { onSelectTab("settings") }
+                        .testTag("nav_settings")
+                ) {
+                    Icon(
+                        imageVector = if (isProfileSelected) Icons.Filled.Person else Icons.Outlined.Person,
+                        contentDescription = "Profile",
+                        tint = if (isProfileSelected) Color.White else Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryHubScreen(
+    viewModel: MovieViewModel,
+    initialTab: String,
+    onTabChanged: (String) -> Unit
+) {
+    var currentTab by remember(initialTab) { mutableStateOf(initialTab) }
+    val tabs = listOf(
+        "watchlist" to "Watchlist",
+        "history" to "History",
+        "downloads" to "Downloads"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianDark)
+            .statusBarsPadding()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(22.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(CinematicRed)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "Library",
+                color = TextPrimary,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            tabs.forEach { (key, label) ->
+                val selected = currentTab == key
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) Color.White else ObsidianCard)
+                        .border(1.dp, if (selected) Color.White else HairlineBorder, CircleShape)
+                        .clickable {
+                            currentTab = key
+                            onTabChanged(key)
+                        }
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) Color.Black else TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Box(modifier = Modifier.weight(1f)) {
+            when (currentTab) {
+                "watchlist" -> WatchlistScreen(viewModel = viewModel, onBack = {})
+                "history" -> HistoryScreen(viewModel = viewModel, onBack = {})
+                else -> DownloadScreen(viewModel = viewModel)
+            }
         }
     }
 }
