@@ -242,7 +242,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         _cloudFavoritesAniFam,
         repository.favorites
     ) { loggedIn, cloudMbox, cloudAni, localFavs ->
-        val movieBox = if (loggedIn) cloudMbox else localFavs.filter { it.isUnifiedFavoriteId() && !it.id.startsWith("anifam_") }
+        val movieBox = if (loggedIn) cloudMbox else localFavs.filter { it.id.isUnifiedFavoriteId() && !it.id.startsWith("anifam_") }
         val aniFam = if (loggedIn) cloudAni else localFavs.filter { it.id.startsWith("anifam_") || it.id.startsWith("moviebox_anifam_") }
         (movieBox + aniFam)
             .filter { it.id.isUnifiedFavoriteId() }
