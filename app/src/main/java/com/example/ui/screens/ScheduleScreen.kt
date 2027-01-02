@@ -35,6 +35,7 @@ import com.example.data.network.ScheduleApiClient
 import com.example.data.network.ScheduleCategory
 import com.example.data.network.ScheduleEntry
 import com.example.ui.theme.*
+import com.example.util.ReminderStore
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -53,10 +54,10 @@ fun ScheduleScreen(
 ) {
     val context = LocalContext.current
     val reminderPrefs = remember {
-        context.getSharedPreferences("kuneplay_schedule_reminders", Context.MODE_PRIVATE)
+        context.getSharedPreferences(ReminderStore.PREFS_NAME, Context.MODE_PRIVATE)
     }
     var savedReminders by remember {
-        mutableStateOf(reminderPrefs.getStringSet("ids", emptySet())?.toSet() ?: emptySet())
+        mutableStateOf(ReminderStore.readKeys(reminderPrefs))
     }
 
     val jakartaTz = remember { TimeZone.getTimeZone("GMT+07:00") }
@@ -104,6 +105,16 @@ fun ScheduleScreen(
             errorMessage = "Gagal memuat jadwal. Periksa koneksi internet."
         } finally {
             isLoading = false
+        }
+    }
+
+    LaunchedEffect(entries) {
+        if (entries.isNotEmpty()) {
+            val migrated = ReminderStore.migrateLegacyKeys(savedReminders, entries)
+            if (migrated != savedReminders) {
+                savedReminders = migrated
+                ReminderStore.writeKeys(reminderPrefs, migrated)
+            }
         }
     }
 
@@ -344,7 +355,8 @@ fun ScheduleScreen(
                         }
 
                         items(slotItems, key = { it.id }) { entry ->
-                            val isReminded = savedReminders.contains(entry.id)
+                            val titleKey = ReminderStore.titleKey(entry.title)
+                            val isReminded = ReminderStore.isReminded(savedReminders, entry.title)
                             ScheduleRowCard(
                                 entry = entry,
                                 isReminded = isReminded,
@@ -352,14 +364,16 @@ fun ScheduleScreen(
                                 onToggleRemind = {
                                     val updated = savedReminders.toMutableSet()
                                     if (isReminded) {
+                                        updated.remove(titleKey)
                                         updated.remove(entry.id)
                                         Toast.makeText(context, "Pengingat dihapus", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        updated.add(entry.id)
+                                        updated.remove(entry.id)
+                                        updated.add(titleKey)
                                         Toast.makeText(context, "Diingatkan: ${entry.title}", Toast.LENGTH_SHORT).show()
                                     }
                                     savedReminders = updated
-                                    reminderPrefs.edit().putStringSet("ids", updated).apply()
+                                    ReminderStore.writeKeys(reminderPrefs, updated)
                                 }
                             )
                         }
@@ -401,10 +415,8 @@ private fun ScheduleRowCard(
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .height(122.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column {
                 Text(
@@ -424,7 +436,8 @@ private fun ScheduleRowCard(
                         text = entry.episodeLabel,
                         color = TextSecondary,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
                     )
                     Text(
                         text = "•",
@@ -436,7 +449,8 @@ private fun ScheduleRowCard(
                         color = TextTertiary,
                         fontSize = 12.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
                 if (entry.rating.isNotBlank()) {
@@ -454,7 +468,7 @@ private fun ScheduleRowCard(
                 onClick = onToggleRemind,
                 shape = CircleShape,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.height(34.dp),
+                modifier = Modifier.heightIn(min = 34.dp),
                 border = BorderStroke(
                     1.dp,
                     if (isReminded) CinematicRed else HairlineBorderStrong
@@ -473,7 +487,9 @@ private fun ScheduleRowCard(
                 Text(
                     text = if (isReminded) "Diingatkan" else "Ingati saya",
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

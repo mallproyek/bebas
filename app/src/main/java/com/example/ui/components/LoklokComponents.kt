@@ -60,6 +60,7 @@ import com.example.ui.theme.ObsidianDark
 import com.example.ui.theme.SurfaceMid
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.util.ReminderStore
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -268,8 +269,9 @@ fun LoklokSectionHeader(
             text = cleanTitle,
             color = TextPrimary,
             fontSize = 18.sp,
+            lineHeight = 22.sp,
             fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
@@ -563,7 +565,12 @@ fun LoklokUpcomingRow(
     title: String = "Segera Hadir",
     accentColor: Color = AccentAmber
 ) {
-    if (entries.isEmpty()) return
+    val uniqueEntries = remember(entries) {
+        entries
+            .sortedBy { it.airingAtSeconds }
+            .distinctBy { ReminderStore.titleKey(it.title) }
+    }
+    if (uniqueEntries.isEmpty()) return
 
     Column(modifier = modifier.fillMaxWidth()) {
         LoklokSectionHeader(
@@ -576,12 +583,12 @@ fun LoklokUpcomingRow(
             modifier = Modifier.fillMaxWidth()
         ) {
             items(
-                items = entries,
-                key = { "upcoming_${it.id}" }
+                items = uniqueEntries,
+                key = { "upcoming_${ReminderStore.titleKey(it.title)}" }
             ) { entry ->
                 LoklokUpcomingCard(
                     entry = entry,
-                    isReminded = entry.id in remindedIds,
+                    isReminded = ReminderStore.isReminded(remindedIds, entry.title),
                     onToggleRemind = { onToggleRemind(entry) },
                     onClick = { onEntryClick(entry) }
                 )
@@ -653,6 +660,7 @@ private fun LoklokUpcomingCard(
             fontSize = 12.5.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.SemiBold,
+            minLines = 2,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clickable(onClick = onClick)
@@ -662,6 +670,7 @@ private fun LoklokUpcomingCard(
             text = subtitle,
             color = TextSecondary,
             fontSize = 10.5.sp,
+            lineHeight = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

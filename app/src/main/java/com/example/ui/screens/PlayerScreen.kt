@@ -275,26 +275,6 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     val selectedCookie = selectedStream?.cookie ?: ""
     val subtitleUrl = viewModel.selectedSubtitle?.url
 
-    val previewHeaders = remember(rawUrl, selectedCookie, viewModel.isAniFam) {
-        val map = mutableMapOf<String, String>()
-        map["User-Agent"] = if (viewModel.isAniFam) "okhttp/4.12.0" else "MovieBoxPro/16.2.1 (Android 14; com.community.mbox.in)"
-        if (viewModel.isAniFam || rawUrl.contains("dramahot.top") || rawUrl.contains("zokoanime") || rawUrl.contains("hakunaymatata")) {
-            map["Referer"] = "https://zokoanime.video/"
-            map["Origin"] = "https://zokoanime.video"
-        }
-        if (selectedCookie.isNotEmpty()) {
-            if (selectedCookie.contains("=") && (selectedCookie.contains("Referer=") || selectedCookie.contains("Origin=") || selectedCookie.contains("User-Agent="))) {
-                selectedCookie.split(";").forEach { pair ->
-                    val parts = pair.split("=", limit = 2)
-                    if (parts.size == 2) map[parts[0].trim()] = parts[1].trim()
-                }
-            } else {
-                map["Cookie"] = selectedCookie
-            }
-        }
-        map
-    }
-
     var activeSheet by remember { mutableStateOf<String?>(null) }
     var showPlayerDownloadQualitySheet by remember { mutableStateOf(false) }
     var isDownloadSelectionMode by remember { mutableStateOf(false) }
@@ -548,6 +528,8 @@ fun PlayerScreen(viewModel: MovieViewModel) {
             try { previewPlayer.release() } catch (_: Throwable) {}
         }
     }
+    var previewPrepared by remember { mutableStateOf(false) }
+    var previewPreparedUrl by remember { mutableStateOf("") }
 
     var currentProgressMs by remember { mutableStateOf(viewModel.playbackProgressMs) }
     var durationMs by remember { mutableStateOf(viewModel.mediaDurationMs) }
@@ -567,6 +549,8 @@ fun PlayerScreen(viewModel: MovieViewModel) {
     LaunchedEffect(viewModel.currentEpisode?.episodeId, streamUrl) {
         streamRetryKey = viewModel.currentEpisode?.episodeId ?: streamUrl
         streamRetryCount = 0
+        playbackError = null
+        isRetryingStream = false
     }
 
     // Show a clear error instead of spinning forever when MovieBox has no valid stream
@@ -682,7 +666,11 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 .setAllowCrossProtocolRedirects(true)
             
             val requestHeaders = mutableMapOf<String, String>()
-            if (viewModel.isAniFam || streamUrl.contains("dramahot.top") || streamUrl.contains("zokoanime")) {
+            val isZokoStream = streamUrl.contains("dramahot.top", ignoreCase = true) ||
+                streamUrl.contains("zokoanime", ignoreCase = true)
+            val isHakunayCdn = streamUrl.contains("hakunaymatata.com", ignoreCase = true)
+            // hakunaymatata (MovieBox CDN) rejects the zokoanime Referer with HTTP 429.
+            if (isZokoStream || (viewModel.isAniFam && !isHakunayCdn)) {
                 requestHeaders["Referer"] = "https://zokoanime.video/"
                 requestHeaders["Origin"] = "https://zokoanime.video"
             }
@@ -810,11 +798,40 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                 exoPlayer.play()
             }
 
-            // Prepare read-only preview player for live scrubbing
+            // Set up the scrub preview source lazily; preparing it together with the main
+            // player opens a second concurrent connection for the same URL (which can trigger
+            // CDN throttling/429 and leave the main player stuck buffering).
             try {
-                val previewMediaSource = mediaSourceFactory.createMediaSource(mediaItemBuilder.build())
+                previewPlayer.stop()
+                previewPrepared = false
+                previewPreparedUrl = streamUrl
+                // Keep the scrub preview off the shared disk cache for progressive MP4s so
+                // it can never contend with the main player's cache writer on the same key.
+                val isAdaptiveStream = streamUrl.contains(".m3u8", ignoreCase = true) ||
+                    streamUrl.contains(".mpd", ignoreCase = true)
+                val previewFactory = if (viewModel.isCastle || isAdaptiveStream) {
+                    mediaSourceFactory
+                } else {
+                    androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                        httpDataSourceFactory,
+                        androidx.media3.extractor.DefaultExtractorsFactory()
+                    )
+                }
+                val previewMediaSource = previewFactory.createMediaSource(mediaItemBuilder.build())
                 previewPlayer.setMediaSource(previewMediaSource)
+            } catch (e: Throwable) {
+                android.util.Log.e("PlayerScreen", "Failed to set up preview player", e)
+            }
+        }
+    }
+
+    // Prepare the preview player only when the user starts scrubbing.
+    LaunchedEffect(isSeeking, streamUrl) {
+        if (isSeeking && streamUrl.isNotEmpty() && !previewPrepared && previewPreparedUrl == streamUrl) {
+            previewPrepared = true
+            try {
                 previewPlayer.prepare()
+                previewPlayer.seekTo(seekPositionMs)
             } catch (e: Throwable) {
                 android.util.Log.e("PlayerScreen", "Failed to prepare preview player", e)
             }
@@ -839,7 +856,10 @@ fun PlayerScreen(viewModel: MovieViewModel) {
                     .setReadTimeoutMs(15000)
                     .setAllowCrossProtocolRedirects(true)
                 val headers = mutableMapOf<String, String>()
-                if (viewModel.isAniFam || nextUrl.contains("dramahot.top") || nextUrl.contains("zokoanime")) {
+                val isZokoNext = nextUrl.contains("dramahot.top", ignoreCase = true) ||
+                    nextUrl.contains("zokoanime", ignoreCase = true)
+                val isHakunayNext = nextUrl.contains("hakunaymatata.com", ignoreCase = true)
+                if (isZokoNext || (viewModel.isAniFam && !isHakunayNext)) {
                     headers["Referer"] = "https://zokoanime.video/"
                     headers["Origin"] = "https://zokoanime.video"
                 }
@@ -1043,6 +1063,45 @@ fun PlayerScreen(viewModel: MovieViewModel) {
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+        }
+    }
+
+    // Stall watchdog: never spin forever if the stream stalls without emitting a player error.
+    // Recovers once by re-resolving the signed stream, then surfaces a clear error.
+    LaunchedEffect(streamUrl, mediaRebuildTick) {
+        if (streamUrl.isEmpty()) return@LaunchedEffect
+        var stalledMs = 0
+        while (true) {
+            delay(1000)
+            if (viewModel.isPlaybackLoading) {
+                stalledMs = 0
+                if (viewModel.streamRefreshError != null) return@LaunchedEffect
+                continue
+            }
+            val currentError = playbackError
+            if (currentError != null && !currentError.contains("refreshing")) return@LaunchedEffect
+            if (viewModel.streamRefreshError != null) return@LaunchedEffect
+            val state = exoPlayer.playbackState
+            if (state == androidx.media3.common.Player.STATE_READY ||
+                state == androidx.media3.common.Player.STATE_ENDED
+            ) return@LaunchedEffect
+            stalledMs += 1000
+            if (stalledMs >= 20_000) {
+                val retryKey = viewModel.currentEpisode?.episodeId ?: streamUrl
+                val allowed = retryKey == streamRetryKey && streamRetryCount < 1
+                if (allowed) {
+                    streamRetryCount += 1
+                    isRetryingStream = true
+                    playbackError = "Stream timeout — refreshing…"
+                    viewModel.retryCurrentStream(currentProgressMs.coerceAtLeast(0L)) {
+                        mediaRebuildTick += 1
+                    }
+                } else {
+                    isRetryingStream = false
+                    playbackError = "Stream is taking too long. Try another quality or episode."
+                }
+                return@LaunchedEffect
+            }
         }
     }
 

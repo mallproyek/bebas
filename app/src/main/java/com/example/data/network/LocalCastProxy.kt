@@ -109,6 +109,10 @@ class LocalCastProxy(private val castOkHttpClient: OkHttpClient) {
                 targetUrl.contains("anipixcdn", ignoreCase = true) -> {
                     defaultUserAgent = "okhttp/4.12.0"
                 }
+                targetUrl.contains("hakunaymatata.com", ignoreCase = true) -> {
+                    // MovieBox CDN rejects the zokoanime Referer with HTTP 429.
+                    defaultUserAgent = "MovieBoxPro/16.2.1 (Android 14; com.community.mbox.in)"
+                }
                 else -> {
                     defaultReferer = "https://zokoanime.video/"
                     defaultOrigin = "https://zokoanime.video"

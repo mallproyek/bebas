@@ -74,6 +74,7 @@ import com.example.ui.components.MovieGridItem
 import com.example.ui.components.stripEmojis
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MovieViewModel
+import com.example.util.ReminderStore
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
@@ -108,10 +109,10 @@ fun HomeScreen(
     var upcomingEntries by remember { mutableStateOf<List<ScheduleEntry>>(emptyList()) }
 
     val reminderPrefs = remember {
-        context.getSharedPreferences("kuneplay_schedule_reminders", Context.MODE_PRIVATE)
+        context.getSharedPreferences(ReminderStore.PREFS_NAME, Context.MODE_PRIVATE)
     }
     var remindedIds by remember {
-        mutableStateOf(reminderPrefs.getStringSet("ids", emptySet())?.toSet() ?: emptySet())
+        mutableStateOf(ReminderStore.readKeys(reminderPrefs))
     }
 
     var selectedCatalogSection by remember { mutableStateOf<CategorySection?>(null) }
@@ -139,7 +140,18 @@ fun HomeScreen(
             (day1.await() + day2.await())
                 .distinctBy { it.id }
                 .sortedBy { it.airingAtSeconds }
+                .distinctBy { ReminderStore.titleKey(it.title) }
                 .take(16)
+        }
+    }
+
+    LaunchedEffect(upcomingEntries) {
+        if (upcomingEntries.isNotEmpty()) {
+            val migrated = ReminderStore.migrateLegacyKeys(remindedIds, upcomingEntries)
+            if (migrated != remindedIds) {
+                remindedIds = migrated
+                ReminderStore.writeKeys(reminderPrefs, migrated)
+            }
         }
     }
 
@@ -356,16 +368,19 @@ fun HomeScreen(
         }
 
         val toggleReminder: (ScheduleEntry) -> Unit = { entry ->
+            val titleKey = ReminderStore.titleKey(entry.title)
             val updated = remindedIds.toMutableSet()
-            if (entry.id in updated) {
+            if (titleKey in updated) {
+                updated.remove(titleKey)
                 updated.remove(entry.id)
                 Toast.makeText(context, "Pengingat dihapus", Toast.LENGTH_SHORT).show()
             } else {
-                updated.add(entry.id)
+                updated.remove(entry.id)
+                updated.add(titleKey)
                 Toast.makeText(context, "Diingatkan: ${entry.title}", Toast.LENGTH_SHORT).show()
             }
             remindedIds = updated
-            reminderPrefs.edit().putStringSet("ids", updated).apply()
+            ReminderStore.writeKeys(reminderPrefs, updated)
         }
 
         Box(
