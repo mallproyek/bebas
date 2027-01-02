@@ -68,12 +68,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     val categorySectionsCache = mutableMapOf<String, List<CategorySection>>()
 
     private val currentProviderKey: String
-        get() = when {
-            prefs.isMxPlayer -> "mxplayer"
-            prefs.isCastle -> "castle"
-            prefs.isAniFam -> "anifam"
-            else -> "moviebox_${prefs.localIso.lowercase().ifEmpty { "in" }}"
-        }
+        get() = "unified_${prefs.localIso.lowercase().ifEmpty { "in" }}"
 
     private val defaultMovieBoxCategories = listOf(0 to "Home", 5 to "Series", 8 to "Anime", 18 to "Asian")
     private val defaultAniFamCategories = listOf(0 to "Home")
@@ -81,12 +76,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val defaultMxPlayerCategories = listOf(0 to "Home")
 
     val defaultCategories: List<Pair<Int, String>>
-        get() = when {
-            prefs.isMxPlayer -> defaultMxPlayerCategories
-            prefs.isCastle -> defaultCastleCategories
-            prefs.isAniFam -> defaultAniFamCategories
-            else -> defaultMovieBoxCategories
-        }
+        get() = defaultMovieBoxCategories
 
     private val _activeCategories = MutableStateFlow(defaultCategories)
     val activeCategories: StateFlow<List<Pair<Int, String>>> = _activeCategories.asStateFlow()
@@ -114,7 +104,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAllTabs(forceNetwork: Boolean = true) {
         val currentTab = selectedCategoryTab
-        val defaultHomeTab = if (prefs.isCastle || prefs.isAniFam || prefs.isMxPlayer) 0 else 2
+        val defaultHomeTab = 0
 
         if (currentTab == defaultHomeTab) {
             loadDashboardContent(forceNetwork = forceNetwork)
@@ -361,7 +351,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             categoryCache["${currentProviderKey}_$categoryId"] = cachedCat
             _categoryMovies.value = cachedCat
         }
-        if (cachedSec.isNotEmpty() && (!prefs.isCastle || cachedSec.size > 1 || categoryId == 0)) {
+        if (cachedSec.isNotEmpty()) {
             categorySectionsCache["${currentProviderKey}_$categoryId"] = cachedSec
             _categorySections.value = cachedSec
         }

@@ -140,11 +140,7 @@ fun WatchlistScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
                             .fillMaxWidth()
                             .clickable {
                                 // Maps entities back to subjects
-                                val subjectId = if (viewModel.isAniFam) {
-                                    if (movie.id.startsWith("anifam_")) movie.id else "anifam_${movie.id}"
-                                } else {
-                                    movie.id
-                                }
+                                val subjectId = movie.id
                                 val subject = MovieSubject(
                                     id = subjectId,
                                     name = movie.name,
@@ -173,11 +169,7 @@ fun WatchlistScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
                             Text((movie.year ?: "Not available") + " • " + if (movie.isTvShow) "TV Show" else "Movie", fontSize = 13.sp, color = TextSecondary)
                         }
                         IconButton(onClick = {
-                            val subjectId = if (viewModel.isAniFam) {
-                                if (movie.id.startsWith("anifam_")) movie.id else "anifam_${movie.id}"
-                            } else {
-                                movie.id.removePrefix("moviebox_")
-                            }
+                            val subjectId = movie.id.removePrefix("moviebox_")
                             val subject = MovieSubject(
                                 id = subjectId,
                                 name = movie.name,
@@ -202,10 +194,8 @@ fun HistoryScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
     val history by viewModel.historyList.collectAsState()
     var expandedSubjectId by remember { mutableStateOf<String?>(null) }
 
-    val groupedHistory = remember(history, viewModel.isAniFam) {
-        history.groupBy { 
-            if (viewModel.isAniFam) it.subjectId.removePrefix("anifam_") else it.subjectId 
-        }.map { entry ->
+    val groupedHistory = remember(history) {
+        history.groupBy { it.subjectId }.map { entry ->
             entry.value.first() to entry.value
         }
     }
@@ -244,7 +234,7 @@ fun HistoryScreen(viewModel: MovieViewModel, onBack: () -> Unit = {}) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(groupedHistory) { (item, episodesList) ->
-                    val groupKey = if (viewModel.isAniFam) item.subjectId.removePrefix("anifam_") else item.subjectId
+                    val groupKey = item.subjectId
                     val isExpanded = expandedSubjectId == groupKey
 
                     Column(

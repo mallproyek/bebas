@@ -323,12 +323,12 @@ class RecommendationAndUpdateWorker(
         } catch (_: Exception) {
             true
         }
-        val baseOrder = if (preferAnime) {
-            listOf(PreferencesManager.PROVIDER_ANIFAM, PreferencesManager.PROVIDER_MOVIEBOX, PreferencesManager.PROVIDER_CASTLE, PreferencesManager.PROVIDER_MXPLAYER)
+        // Unified shell: only MovieBox + AniFam are surfaced; Castle/MX stay dormant.
+        val providerOrder = if (preferAnime) {
+            listOf(PreferencesManager.PROVIDER_ANIFAM, PreferencesManager.PROVIDER_MOVIEBOX)
         } else {
-            listOf(PreferencesManager.PROVIDER_MOVIEBOX, PreferencesManager.PROVIDER_CASTLE, PreferencesManager.PROVIDER_MXPLAYER, PreferencesManager.PROVIDER_ANIFAM)
+            listOf(PreferencesManager.PROVIDER_MOVIEBOX, PreferencesManager.PROVIDER_ANIFAM)
         }
-        val providerOrder = if (isIndia) baseOrder else baseOrder.filter { it != PreferencesManager.PROVIDER_MXPLAYER }
 
         val normTarget = normalizeTitle(candidate.name)
 

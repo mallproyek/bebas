@@ -929,18 +929,9 @@ fun MainContent(viewModel: MovieViewModel) {
         }
     }
 
-    LaunchedEffect(viewModel.isMusic) {
-        if (viewModel.isMusic && activeTab == "settings") {
-            activeTab = "home"
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize().background(ObsidianDark)) {
-        val showMusicShell = viewModel.isMusic && activeTab != "settings" && !isForceUpdateActive
-        if (viewModel.isMusic && activeTab == "settings") {
-            BackHandler { activeTab = "home" }
-        }
-        val showBottomNav = !showMusicShell && viewModel.playInfo == null && viewModel.playingDownloadedFile == null && !viewModel.isLiveTvPlaying
+        val showMusicShell = false
+        val showBottomNav = viewModel.playInfo == null && viewModel.playingDownloadedFile == null && !viewModel.isLiveTvPlaying
         val libraryDefaultTab = remember { mutableStateOf("watchlist") }
         val sharedHazeState = remember { HazeState() }
 
@@ -950,12 +941,7 @@ fun MainContent(viewModel: MovieViewModel) {
                     .fillMaxSize()
                     .then(if (activeTab != "home") Modifier.hazeSource(state = sharedHazeState) else Modifier)
             ) {
-                if (showMusicShell) {
-                    com.example.ui.music.MusicRootShell(
-                        movieViewModel = viewModel,
-                        onOpenSettings = { activeTab = "settings" }
-                    )
-                } else {
+                run {
                     when (activeTab) {
                         "home" -> HomeScreen(
                             viewModel = viewModel,
@@ -1055,7 +1041,7 @@ fun MainContent(viewModel: MovieViewModel) {
             }
         }
 
-        // Support Unlock Dialog (for Castle & AniFam 12-hour pass)
+        // Support Unlock Dialog (for AniFam titles only in the unified shell)
         if (viewModel.showSupportDialog) {
             SupportUnlockDialog(
                 viewModel = viewModel,
@@ -1065,11 +1051,7 @@ fun MainContent(viewModel: MovieViewModel) {
                 },
                 onUnlocked = {
                     viewModel.showSupportDialog = false
-                    val pending = viewModel.pendingProviderSwitch
-                    if (pending != null) {
-                        viewModel.switchProvider(pending)
-                        viewModel.pendingProviderSwitch = null
-                    }
+                    viewModel.pendingProviderSwitch = null
                 }
             )
         }

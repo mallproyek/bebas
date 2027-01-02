@@ -714,7 +714,7 @@ fun HomeScreen(
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
-                                        text = "Check network or switch provider in Settings",
+                                        text = "Check your network connection and try again",
                                         color = TextSecondary,
                                         fontSize = 13.sp
                                     )

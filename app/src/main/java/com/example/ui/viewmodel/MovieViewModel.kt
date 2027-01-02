@@ -207,13 +207,9 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     val categorySections: StateFlow<List<CategorySection>> get() = homeViewModel.categorySections
 
     private val currentProviderKey: String
-        get() = if (isMxPlayer) "mxplayer" else if (isCastle) "castle" else if (isAniFam) "anifam" else "moviebox_${prefs.localIso.lowercase().ifEmpty { "in" }}"
+        get() = "unified_${prefs.localIso.lowercase().ifEmpty { "in" }}"
     private val providerSelectedTab = mutableMapOf<String, Int>(
-        PreferencesManager.PROVIDER_MOVIEBOX to 2,
-        PreferencesManager.PROVIDER_CASTLE to 0,
-        PreferencesManager.PROVIDER_ANIFAM to 0,
-        PreferencesManager.PROVIDER_MXPLAYER to 0,
-        PreferencesManager.PROVIDER_MUSIC to 0
+        PreferencesManager.PROVIDER_MOVIEBOX to 0
     )
 
     val searchResults: StateFlow<List<MovieSubject>> get() = homeViewModel.searchResults
@@ -234,47 +230,54 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     private val _cloudFavoritesAniFam = MutableStateFlow<List<FavoriteEntity>>(emptyList())
     private val _cloudFavoritesCastle = MutableStateFlow<List<FavoriteEntity>>(emptyList())
 
+    /**
+     * Unified favorites/watchlist: MovieBox + AniFam are merged into one list.
+     * AniFam cloud items are shown only when logged in; otherwise local storage is used.
+     * Castle/MX are dormant and excluded from the unified library.
+     */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val favoritesList: StateFlow<List<FavoriteEntity>> = combine(
-        combine(snapshotFlow { isLoggedIn }, snapshotFlow { activeProvider }) { loggedIn, provider -> loggedIn to provider },
+        snapshotFlow { isLoggedIn },
         _cloudFavoritesMovieBox,
         _cloudFavoritesAniFam,
-        _cloudFavoritesCastle,
         repository.favorites
-    ) { (loggedIn, provider), cloudMbox, cloudAni, cloudCastle, localFavs ->
-        when (provider) {
-            PreferencesManager.PROVIDER_CASTLE -> {
-                if (loggedIn) cloudCastle
-                else localFavs.filter { it.id.startsWith("castle_") }
-            }
-            PreferencesManager.PROVIDER_ANIFAM -> {
-                if (loggedIn) cloudAni
-                else localFavs.filter { it.id.startsWith("anifam_") }
-            }
-            PreferencesManager.PROVIDER_MXPLAYER -> {
-                localFavs.filter { it.id.startsWith("mxplayer_") }
-            }
-            else -> {
-                if (loggedIn) cloudMbox
-                else localFavs.filter { !it.id.startsWith("anifam_") && !it.id.startsWith("castle_") && !it.id.startsWith("mxplayer_") }
-            }
-        }
+    ) { loggedIn, cloudMbox, cloudAni, localFavs ->
+        val movieBox = if (loggedIn) cloudMbox else localFavs.filter { it.isUnifiedFavoriteId() && !it.id.startsWith("anifam_") }
+        val aniFam = if (loggedIn) cloudAni else localFavs.filter { it.id.startsWith("anifam_") || it.id.startsWith("moviebox_anifam_") }
+        (movieBox + aniFam)
+            .filter { it.id.isUnifiedFavoriteId() }
+            .distinctBy { it.id }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val historyList: StateFlow<List<HistoryEntity>> = combine(
-        repository.history,
-        snapshotFlow { activeProvider }
-    ) { list, provider ->
-        when (provider) {
-            PreferencesManager.PROVIDER_CASTLE -> list.filter { it.id.startsWith("castle_") || it.subjectId.startsWith("castle_") }
-            PreferencesManager.PROVIDER_ANIFAM -> list.filter { it.id.startsWith("anifam_") || it.subjectId.startsWith("anifam_") }
-            PreferencesManager.PROVIDER_MXPLAYER -> list.filter { it.id.startsWith("mxplayer_") || it.subjectId.startsWith("mxplayer_") }
-            else -> list.filter {
-                !it.id.startsWith("anifam_") && !it.id.startsWith("castle_") && !it.id.startsWith("mxplayer_") &&
-                !it.subjectId.startsWith("anifam_") && !it.subjectId.startsWith("castle_") && !it.subjectId.startsWith("mxplayer_")
-            }
+    /** Unified history: MovieBox + AniFam merged, Castle/MX dormant entries hidden. */
+    val historyList: StateFlow<List<HistoryEntity>> = repository.history
+        .map { list ->
+            list.filter { it.id.isUnifiedFavoriteId() && it.subjectId.isUnifiedFavoriteId() }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private fun String.isUnifiedFavoriteId(): Boolean =
+        !startsWith("castle_") && !startsWith("mxplayer_") && !startsWith("moviebox_castle_") && !startsWith("moviebox_mxplayer_")
+
+    // Subject-derived provider routing (unified shell: no manual provider switching)
+    private fun providerOf(id: String?): String = when {
+        id == null -> PreferencesManager.PROVIDER_MOVIEBOX
+        id.startsWith("anifam_") || id.startsWith("moviebox_anifam_") -> PreferencesManager.PROVIDER_ANIFAM
+        id.startsWith("castle_") || id.startsWith("moviebox_castle_") -> PreferencesManager.PROVIDER_CASTLE
+        id.startsWith("mxplayer_") || id.startsWith("moviebox_mxplayer_") -> PreferencesManager.PROVIDER_MXPLAYER
+        else -> PreferencesManager.PROVIDER_MOVIEBOX
+    }
+
+    private fun subjectIdPrefix(id: String): String = when (providerOf(id)) {
+        PreferencesManager.PROVIDER_ANIFAM -> "anifam_"
+        PreferencesManager.PROVIDER_CASTLE -> "castle_"
+        PreferencesManager.PROVIDER_MXPLAYER -> "mxplayer_"
+        else -> "moviebox_"
+    }
+
+    private fun isAniFamSubject(id: String?): Boolean = providerOf(id) == PreferencesManager.PROVIDER_ANIFAM
+    private fun isCastleSubject(id: String?): Boolean = providerOf(id) == PreferencesManager.PROVIDER_CASTLE
+    private fun isMxPlayerSubject(id: String?): Boolean = providerOf(id) == PreferencesManager.PROVIDER_MXPLAYER
 
     // Real User Authentication State
     var isLoggedIn by mutableStateOf(false)
@@ -284,24 +287,25 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     var authErrorMsg by mutableStateOf("")
     var isAuthLoading by mutableStateOf(false)
 
-    // Active Provider
-    var activeProvider by mutableStateOf(prefs.activeProvider)
-        private set
+    // Unified shell: MovieBox is always the active base provider; AniFam is merged.
+    val activeProvider: String
+        get() = PreferencesManager.PROVIDER_MOVIEBOX
 
+    /** Subject-scoped AniFam flag (true when the current title belongs to AniFam). */
     val isAniFam: Boolean
-        get() = activeProvider == PreferencesManager.PROVIDER_ANIFAM
+        get() = isAniFamSubject(selectedSubject?.id ?: originalSubjectDetail?.id)
 
     val isCastle: Boolean
-        get() = activeProvider == PreferencesManager.PROVIDER_CASTLE
+        get() = isCastleSubject(selectedSubject?.id ?: originalSubjectDetail?.id)
 
     val isMxPlayer: Boolean
-        get() = activeProvider == PreferencesManager.PROVIDER_MXPLAYER
+        get() = isMxPlayerSubject(selectedSubject?.id ?: originalSubjectDetail?.id)
 
     val isMusic: Boolean
-        get() = activeProvider == PreferencesManager.PROVIDER_MUSIC
+        get() = false
 
     val isMovieBox: Boolean
-        get() = activeProvider == PreferencesManager.PROVIDER_MOVIEBOX
+        get() = !isAniFam && !isCastle && !isMxPlayer
 
     private val aniFamApi: com.example.data.network.AniFamApi
         get() = com.example.data.network.AniFamRetrofitClient.getApi(prefs)
@@ -329,7 +333,6 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         get() = playerViewModel.w2gSlowModeRemaining
         set(value) { playerViewModel.w2gSlowModeRemaining = value }
     fun loadPublicW2GRooms() {
-        if (!isAniFam) return
         isLoadingW2GRooms = true
         viewModelScope.launch {
             try {
@@ -582,9 +585,6 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         val provider = intent.getStringExtra(com.example.util.AppNotificationHelper.EXTRA_SUBJECT_PROVIDER)
         intent.removeExtra(com.example.util.AppNotificationHelper.EXTRA_SUBJECT_ID)
 
-        if (!provider.isNullOrBlank() && provider != prefs.activeProvider) {
-            switchProvider(provider)
-        }
         selectSubject(
             MovieSubject(
                 id = subjectId,
@@ -602,40 +602,13 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         settingsViewModel.downloadAndInstallUpdate(context, downloadUrl)
 
     fun scanDownloadedFiles() = downloadsViewModel.scanDownloadedFiles()
+    /** Unified shell: provider switching is disabled; kept as a no-op for legacy callers. */
     fun switchProvider(provider: String) {
-        if (activeProvider == provider) return
-        val oldProvider = activeProvider
-        providerSelectedTab[oldProvider] = selectedCategoryTab
-        prefs.activeProvider = provider
-        activeProvider = provider
-
-        selectedSubject = null
-        originalSubjectDetail = null
-        episodesList = emptyList()
-        seasonsList = emptyList()
-        selectedSeason = 1
-        isLoadingEpisodes = false
-        currentEpisode = null
-        playInfo = null
-        isPlaying = false
-        isPlaybackLoading = false
-
-        repository.clearCaches()
-        homeViewModel.clearAllFeeds()
-
-        if (provider == PreferencesManager.PROVIDER_MUSIC) {
-            return
-        }
-
+        if (provider != PreferencesManager.PROVIDER_MOVIEBOX) return
+        prefs.activeProvider = PreferencesManager.PROVIDER_MOVIEBOX
         loadActiveCategories()
-        val defaultTab = 0
-        val targetTab = providerSelectedTab[provider] ?: defaultTab
-        selectedCategoryTab = if (activeCategories.value.any { it.first == targetTab }) targetTab else (activeCategories.value.firstOrNull()?.first ?: defaultTab)
-
         loadDashboardContent()
         loadSearchSuggestions()
-        checkUserSession()
-        refreshWatchlist()
     }
     fun loadAniFamGenres() = homeViewModel.loadAniFamGenres()
     fun loadActiveCategories() = homeViewModel.loadActiveCategories(activeProvider)
@@ -646,45 +619,33 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     fun checkUserSession() {
         viewModelScope.launch {
             try {
-                if (isMxPlayer) {
-                    isLoggedIn = false
-                    currentUserProfile = null
-                } else if (isCastle) {
-                    val token = prefs.castleAuthToken
-                    val info = prefs.castleUserInfoJson
-                    if (!token.isNullOrEmpty() && !info.isNullOrEmpty()) {
-                        try {
-                            currentUserProfile = com.squareup.moshi.Moshi.Builder().build().adapter(com.example.data.model.UserProfile::class.java).fromJson(info)
-                            isLoggedIn = true
-                            refreshWatchlist()
-                        } catch (_: Exception) {
-                            isLoggedIn = false
-                            currentUserProfile = null
-                        }
-                    } else {
-                        isLoggedIn = false
-                        currentUserProfile = null
+                // Unified session: check MovieBox first, then fall back to AniFam cloud session.
+                var loggedIn = false
+                var profile: com.example.data.model.UserProfile? = null
+                try {
+                    val api = MovieBoxRetrofitClient.getApi(prefs)
+                    val response = api.getUserInfo()
+                    if (response.logged_in) {
+                        loggedIn = true
+                        profile = response.user
                     }
-                } else if (isAniFam) {
+                } catch (_: Exception) {}
+                if (!loggedIn) {
                     val token = prefs.anifamAuthToken
                     val info = prefs.anifamUserInfoJson
                     if (!token.isNullOrEmpty() && !info.isNullOrEmpty()) {
                         try {
-                            currentUserProfile = com.squareup.moshi.Moshi.Builder().build().adapter(com.example.data.model.UserProfile::class.java).fromJson(info)
-                            isLoggedIn = true
-                            syncAniFamHistory()
-                        } catch (_: Exception) {
-                            isLoggedIn = false
-                        }
-                    } else {
-                        isLoggedIn = false
-                        currentUserProfile = null
+                            profile = com.squareup.moshi.Moshi.Builder().build()
+                                .adapter(com.example.data.model.UserProfile::class.java).fromJson(info)
+                            loggedIn = profile != null
+                        } catch (_: Exception) {}
                     }
-                } else {
-                    val api = MovieBoxRetrofitClient.getApi(prefs)
-                    val response = api.getUserInfo()
-                    isLoggedIn = response.logged_in
-                    currentUserProfile = response.user
+                }
+                isLoggedIn = loggedIn
+                currentUserProfile = profile
+                if (loggedIn) {
+                    refreshWatchlist()
+                    syncAniFamHistory()
                 }
             } catch (e: Exception) {
                 // Ignore session check failure
@@ -697,24 +658,14 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
             isAuthLoading = true
             authErrorMsg = ""
             try {
-                if (isCastle) {
-                    val ok = CastleNetworkClient.sendEmailLoginCode(email)
-                    if (ok) {
-                        onSuccess()
-                    } else {
-                        authErrorMsg = "Failed to send Castle verification code. Please check your email."
-                        onError(authErrorMsg)
-                    }
+                val api = MovieBoxRetrofitClient.getApi(prefs)
+                val type = if (isRegister) 1 else 2
+                val response = api.requestOtp(com.example.data.model.OtpApiRequest(account = email, type = type))
+                if (response.status == "success") {
+                    onSuccess()
                 } else {
-                    val api = MovieBoxRetrofitClient.getApi(prefs)
-                    val type = if (isRegister) 1 else 2
-                    val response = api.requestOtp(com.example.data.model.OtpApiRequest(account = email, type = type))
-                    if (response.status == "success") {
-                        onSuccess()
-                    } else {
-                        authErrorMsg = response.message.ifEmpty { "Failed to request OTP" }
-                        onError(authErrorMsg)
-                    }
+                    authErrorMsg = response.message.ifEmpty { "Failed to request OTP" }
+                    onError(authErrorMsg)
                 }
             } catch (e: Exception) {
                 authErrorMsg = parseErrorMessage(e)
@@ -730,36 +681,25 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
             isAuthLoading = true
             authErrorMsg = ""
             try {
-                if (isCastle) {
-                    val result = CastleNetworkClient.loginWithEmailCode(email, password)
-                    if (result != null && !result.token.isNullOrEmpty()) {
-                        prefs.castleAuthToken = result.token
-                        prefs.castleUserId = result.uid
-                        val profile = com.example.data.model.UserProfile(
-                            username = result.nickname.ifBlank { result.email.ifBlank { email } },
-                            nickname = result.nickname.ifBlank { "CastleUser" },
-                            avatar = "",
-                            email = result.email.ifBlank { email },
-                            userId = result.uid
-                        )
-                        prefs.castleUserInfoJson = com.squareup.moshi.Moshi.Builder().build().adapter(com.example.data.model.UserProfile::class.java).toJson(profile)
-                        currentUserProfile = profile
-                        isLoggedIn = true
-                        authErrorMsg = ""
-                        syncLocalCastleFavoritesToCloud(result.token, result.uid)
-                        loadDashboardContent()
-                        onSuccess()
-                    } else {
-                        authErrorMsg = "Castle login failed. Please verify your OTP code."
-                        onError(authErrorMsg)
-                    }
-                } else if (isAniFam) {
+                // Unified login: try MovieBox first, fall back to AniFam credentials.
+                val api = MovieBoxRetrofitClient.getApi(prefs)
+                val response = api.login(com.example.data.model.LoginApiRequest(account = email, password = password))
+                if (response.status == "success") {
+                    isLoggedIn = true
+                    currentUserProfile = response.user
+                    authErrorMsg = ""
+                    syncLocalFavoritesToCloud(api)
+                    loadDashboardContent()
+                    onSuccess()
+                } else {
                     val aniApi = com.example.data.network.AniFamRetrofitClient.getApi(prefs)
                     val devName = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
-                    val response = aniApi.login(com.example.data.model.AniFamLoginRequest(login = email, password = password, device_name = devName))
-                    if (!response.token.isNullOrEmpty()) {
-                        prefs.anifamAuthToken = response.token
-                        val u = response.user
+                    val aniResponse = runCatching {
+                        aniApi.login(com.example.data.model.AniFamLoginRequest(login = email, password = password, device_name = devName))
+                    }.getOrNull()
+                    if (aniResponse != null && !aniResponse.token.isNullOrEmpty()) {
+                        prefs.anifamAuthToken = aniResponse.token
+                        val u = aniResponse.user
                         val profile = com.example.data.model.UserProfile(
                             username = u?.username ?: email,
                             nickname = u?.name ?: email,
@@ -772,20 +712,6 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                         isLoggedIn = true
                         authErrorMsg = ""
                         syncAniFamHistory()
-                        loadDashboardContent()
-                        onSuccess()
-                    } else {
-                        authErrorMsg = "Login failed"
-                        onError(authErrorMsg)
-                    }
-                } else {
-                    val api = MovieBoxRetrofitClient.getApi(prefs)
-                    val response = api.login(com.example.data.model.LoginApiRequest(account = email, password = password))
-                    if (response.status == "success") {
-                        isLoggedIn = true
-                        currentUserProfile = response.user
-                        authErrorMsg = ""
-                        syncLocalFavoritesToCloud(api)
                         loadDashboardContent()
                         onSuccess()
                     } else {
@@ -814,52 +740,34 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
             isAuthLoading = true
             authErrorMsg = ""
             try {
-                if (isCastle) {
-                    val codeToUse = if (otp.isNotBlank()) otp else password
-                    val result = CastleNetworkClient.loginWithEmailCode(email, codeToUse)
-                    if (result != null && !result.token.isNullOrEmpty()) {
-                        prefs.castleAuthToken = result.token
-                        prefs.castleUserId = result.uid
-                        val nick = if (displayName.isNotBlank()) displayName else result.nickname.ifBlank { "CastleUser" }
-                        if (displayName.isNotBlank()) {
-                            try {
-                                CastleNetworkClient.updateProfile(displayName, null, result.token, result.uid)
-                            } catch (_: Exception) {}
-                        }
-                        val profile = com.example.data.model.UserProfile(
-                            username = nick,
-                            nickname = nick,
-                            avatar = "",
-                            email = result.email.ifBlank { email },
-                            userId = result.uid
-                        )
-                        prefs.castleUserInfoJson = com.squareup.moshi.Moshi.Builder().build().adapter(com.example.data.model.UserProfile::class.java).toJson(profile)
-                        currentUserProfile = profile
-                        isLoggedIn = true
-                        authErrorMsg = ""
-                        syncLocalCastleFavoritesToCloud(result.token, result.uid)
-                        loadDashboardContent()
-                        onSuccess()
-                    } else {
-                        authErrorMsg = "Castle sign up / login failed. Please verify your OTP code."
-                        onError(authErrorMsg)
-                    }
-                } else if (isAniFam) {
+                // Unified registration: MovieBox first, fall back to AniFam.
+                val api = MovieBoxRetrofitClient.getApi(prefs)
+                val response = api.register(com.example.data.model.RegisterApiRequest(account = email, password = password, otp = otp))
+                if (response.status == "success") {
+                    isLoggedIn = true
+                    currentUserProfile = response.user
+                    authErrorMsg = ""
+                    syncLocalFavoritesToCloud(api)
+                    loadDashboardContent()
+                    onSuccess()
+                } else {
                     val aniApi = com.example.data.network.AniFamRetrofitClient.getApi(prefs)
                     val name = if (displayName.isNotBlank()) displayName else email.substringBefore("@").replaceFirstChar { it.uppercase() }
                     val devName = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
-                    val response = aniApi.register(
-                        com.example.data.model.AniFamRegisterRequest(
-                            name = name,
-                            email = email,
-                            password = password,
-                            password_confirmation = password,
-                            device_name = devName
+                    val aniResponse = runCatching {
+                        aniApi.register(
+                            com.example.data.model.AniFamRegisterRequest(
+                                name = name,
+                                email = email,
+                                password = password,
+                                password_confirmation = password,
+                                device_name = devName
+                            )
                         )
-                    )
-                    if (!response.token.isNullOrEmpty()) {
-                        prefs.anifamAuthToken = response.token
-                        val u = response.user
+                    }.getOrNull()
+                    if (aniResponse != null && !aniResponse.token.isNullOrEmpty()) {
+                        prefs.anifamAuthToken = aniResponse.token
+                        val u = aniResponse.user
                         val profile = com.example.data.model.UserProfile(
                             username = u?.username ?: email,
                             nickname = u?.name ?: name,
@@ -872,20 +780,6 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                         isLoggedIn = true
                         authErrorMsg = ""
                         syncAniFamHistory()
-                        loadDashboardContent()
-                        onSuccess()
-                    } else {
-                        authErrorMsg = "Registration failed"
-                        onError(authErrorMsg)
-                    }
-                } else {
-                    val api = MovieBoxRetrofitClient.getApi(prefs)
-                    val response = api.register(com.example.data.model.RegisterApiRequest(account = email, password = password, otp = otp))
-                    if (response.status == "success") {
-                        isLoggedIn = true
-                        currentUserProfile = response.user
-                        authErrorMsg = ""
-                        syncLocalFavoritesToCloud(api)
                         loadDashboardContent()
                         onSuccess()
                     } else {
@@ -906,29 +800,9 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             isAuthLoading = true
             try {
-                if (isMxPlayer) {
-                    isLoggedIn = false
-                    currentUserProfile = null
-                } else if (isCastle) {
-                    val token = prefs.castleAuthToken ?: ""
-                    val uid = prefs.castleUserId ?: ""
-                    val ok = CastleNetworkClient.updateProfile(nickname, avatar.takeIf { it.isNotBlank() }, token, uid)
-                    if (ok) {
-                        val curr = currentUserProfile
-                        val updated = com.example.data.model.UserProfile(
-                            userId = curr?.userId ?: uid,
-                            username = nickname,
-                            nickname = nickname,
-                            email = curr?.email ?: "",
-                            avatar = if (avatar.isNotBlank()) avatar else (curr?.avatar ?: "")
-                        )
-                        prefs.castleUserInfoJson = com.squareup.moshi.Moshi.Builder().build().adapter(com.example.data.model.UserProfile::class.java).toJson(updated)
-                        currentUserProfile = updated
-                        onSuccess()
-                    } else {
-                        onError("Failed to update Castle profile")
-                    }
-                } else if (isAniFam) {
+                // Update whichever session is active: AniFam token present and no MovieBox session.
+                val hasAniFamSession = !prefs.anifamAuthToken.isNullOrEmpty()
+                if (hasAniFamSession && currentUserProfile?.userId != null && prefs.sessionIdCookie.isBlank()) {
                     val updatedUser = aniFamApi.updateProfile(com.example.data.model.AniFamProfileUpdateRequest(name = nickname))
                     val profile = com.example.data.model.UserProfile(
                         userId = updatedUser.id.toString(),
@@ -962,36 +836,8 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             isAuthLoading = true
             try {
-                if (isMxPlayer) {
-                    isLoggedIn = false
-                    currentUserProfile = null
-                } else if (isCastle) {
-                    val token = prefs.castleAuthToken ?: ""
-                    val uid = prefs.castleUserId ?: ""
-                    val avatarUrl = CastleNetworkClient.uploadAvatar(imageBytes, token)
-                    val nickToUse = if (nickname.isNotBlank()) nickname else (currentUserProfile?.nickname ?: "CastleUser")
-                    val ok = CastleNetworkClient.updateProfile(nickToUse, avatarUrl, token, uid)
-                    try {
-                        val app = getApplication<Application>()
-                        val localAvatarFile = java.io.File(app.filesDir, "castle_avatar.jpg")
-                        localAvatarFile.outputStream().use { out ->
-                            out.write(imageBytes)
-                        }
-                    } catch (_: Exception) {}
-                    val updated = com.example.data.model.UserProfile(
-                        userId = currentUserProfile?.userId ?: uid,
-                        username = nickToUse,
-                        nickname = nickToUse,
-                        email = currentUserProfile?.email ?: "",
-                        avatar = avatarUrl ?: currentUserProfile?.avatar ?: ""
-                    )
-                    prefs.castleUserInfoJson = com.squareup.moshi.Moshi.Builder().build().adapter(com.example.data.model.UserProfile::class.java).toJson(updated)
-                    currentUserProfile = updated
-                    onSuccess()
-                    return@launch
-                }
-
-                if (isAniFam) {
+                val hasAniFamSession = !prefs.anifamAuthToken.isNullOrEmpty()
+                if (hasAniFamSession && currentUserProfile?.userId != null && prefs.sessionIdCookie.isBlank()) {
                     val requestBody = okhttp3.RequestBody.create("image/jpeg".toMediaTypeOrNull(), imageBytes)
                     val part = okhttp3.MultipartBody.Part.createFormData("avatar", "avatar.jpg", requestBody)
                     val updatedUser = aniFamApi.uploadAvatar(part)
@@ -1205,22 +1051,12 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     fun logoutUser(onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             try {
-                if (isMxPlayer) {
-                    // MX Player is anonymous; nothing to log out remotely
-                } else if (isCastle) {
-                    prefs.castleAuthToken = null
-                    prefs.castleUserId = null
-                    prefs.castleUserInfoJson = null
-                    _cloudFavoritesCastle.value = emptyList()
-                } else if (isAniFam) {
-                    prefs.anifamAuthToken = null
-                    prefs.anifamUserInfoJson = null
-                    _cloudFavoritesAniFam.value = emptyList()
-                } else {
-                    val api = MovieBoxRetrofitClient.getApi(prefs)
-                    api.logout()
-                    _cloudFavoritesMovieBox.value = emptyList()
-                }
+                // Unified logout clears both MovieBox and AniFam sessions.
+                runCatching { MovieBoxRetrofitClient.getApi(prefs).logout() }
+                _cloudFavoritesMovieBox.value = emptyList()
+                prefs.anifamAuthToken = null
+                prefs.anifamUserInfoJson = null
+                _cloudFavoritesAniFam.value = emptyList()
             } catch (e: Exception) {
                 // Ignore
             } finally {
@@ -1430,7 +1266,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         } ?: detail.resourceDetectors.firstOrNull()
         selectedResource = autoMatch
 
-        if (!isAniFam && autoMatch != null && autoMatch.resourceId.startsWith("dub_")) {
+        if (providerOf(detail.id) != PreferencesManager.PROVIDER_ANIFAM && autoMatch != null && autoMatch.resourceId.startsWith("dub_")) {
             val dubSubjectId = autoMatch.resourceId.substringAfter("dub_")
             val dubDetail = repository.getCachedDetail(dubSubjectId)
             if (dubDetail != null) {
@@ -1451,7 +1287,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             val rawSeasons = if (detail.isTvShow) {
-                if (detail.id.startsWith("mxplayer_") || isMxPlayer) {
+                if (detail.id.startsWith("mxplayer_") || providerOf(detail.id) == PreferencesManager.PROVIDER_MXPLAYER) {
                     detail.seasonList.map { it.season }.distinct().sorted()
                 } else {
                     detail.seasonList.filter { it.episodeList.isNotEmpty() }.map { it.season }.sorted()
@@ -1475,7 +1311,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         selectedSeason = 1
         isLoadingEpisodes = subject.isTvShow
 
-        if (subject.id.startsWith("tmdb_") && !isAniFam) {
+        if (subject.id.startsWith("tmdb_") && providerOf(subject.id) != PreferencesManager.PROVIDER_ANIFAM) {
             selectedSubject = subject
             originalSubjectDetail = subject
             viewModelScope.launch {
@@ -1553,12 +1389,16 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                 val fullDetail = repository.getDetail(subject.id)
                 if (fullDetail != null) {
                     setupSubjectWithDetail(fullDetail)
-                    if (isAniFam || isCastle || isMxPlayer) {
-                        detailRecommendations = repository.getDetailRec(subject.id)
+                    val resolvedProvider = providerOf(fullDetail.id)
+                    if (resolvedProvider == PreferencesManager.PROVIDER_ANIFAM ||
+                        resolvedProvider == PreferencesManager.PROVIDER_CASTLE ||
+                        resolvedProvider == PreferencesManager.PROVIDER_MXPLAYER
+                    ) {
+                        detailRecommendations = repository.getDetailRec(fullDetail.id)
                     }
-                    
+
                     val currentAutoMatch = selectedResource
-                    if (!isAniFam && currentAutoMatch != null && currentAutoMatch.resourceId.startsWith("dub_")) {
+                    if (providerOf(fullDetail.id) != PreferencesManager.PROVIDER_ANIFAM && currentAutoMatch != null && currentAutoMatch.resourceId.startsWith("dub_")) {
                         val dubSubjectId = currentAutoMatch.resourceId.substringAfter("dub_")
                         val dubDetail = repository.getDetail(dubSubjectId)
                         if (dubDetail != null) {
@@ -1584,7 +1424,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadEpisodesForSeason(season: Int) {
         selectedSeason = season
-        val activeSubjectId = if (!isAniFam && selectedResource?.resourceId?.startsWith("dub_") == true) {
+        val activeSubjectId = if (providerOf(originalSubjectDetail?.id ?: selectedSubject?.id) != PreferencesManager.PROVIDER_ANIFAM && selectedResource?.resourceId?.startsWith("dub_") == true) {
             selectedResource!!.resourceId.substringAfter("dub_")
         } else {
             originalSubjectDetail?.id ?: selectedSubject?.id ?: return
@@ -1614,7 +1454,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         playbackProgressMs = 0L
         mediaDurationMs = 0L
 
-        val activeSubjectId = if (!isAniFam && selectedResource?.resourceId?.startsWith("dub_") == true) {
+        val activeSubjectId = if (providerOf(originalSubjectDetail?.id ?: selectedSubject?.id) != PreferencesManager.PROVIDER_ANIFAM && selectedResource?.resourceId?.startsWith("dub_") == true) {
             selectedResource!!.resourceId.substringAfter("dub_")
         } else {
             originalSubjectDetail?.id ?: subject.id
@@ -1643,12 +1483,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 // Fetch saved watch history for THIS specific episode BEFORE setting currentEpisode
                 val cleanSubjectId = subject.id.removePrefix("anifam_").removePrefix("moviebox_").removePrefix("castle_").removePrefix("mxplayer_")
-                val prefix = when {
-                    isMxPlayer -> "mxplayer"
-                    isCastle -> "castle"
-                    isAniFam -> "anifam"
-                    else -> "moviebox"
-                }
+                val prefix = subjectIdPrefix(subject.id)
                 val historyId = "${prefix}_${cleanSubjectId}_S${episode.seasonNumber}_E${episode.episodeNumber}"
                 val existingProgress = repository.getHistoryById(historyId)
                     ?: repository.getHistoryById("${subject.id}_S${episode.seasonNumber}_E${episode.episodeNumber}")
@@ -1773,7 +1608,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
             episodesList = episodesList,
             currentPlayInfo = playInfo,
             defaultStreamQuality = defaultStreamQuality,
-            isAniFam = isAniFam,
+            isAniFam = isAniFamSubject(subject.id),
             preselectedEpisode = preselectedEpisode
         )
 
@@ -1796,7 +1631,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
             currentPlayInfo = playInfo,
             selectedResource = selectedResource,
             defaultStreamQuality = defaultStreamQuality,
-            isAniFam = isAniFam
+            isAniFam = isAniFamSubject(subject.id)
         )
 
     fun downloadMovieDirect(
@@ -1811,7 +1646,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         selectedResource = selectedResource,
         selectedStream = selectedStream,
         defaultStreamQuality = defaultStreamQuality,
-        isAniFam = isAniFam,
+        isAniFam = isAniFamSubject(subject.id),
         targetQuality = targetQuality
     )
 
@@ -1827,7 +1662,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         currentPlayInfo = playInfo,
         currentEpisode = currentEpisode,
         defaultStreamQuality = defaultStreamQuality,
-        isAniFam = isAniFam
+        isAniFam = isAniFamSubject(subject.id)
     )
 
     fun startDownload(
@@ -1845,7 +1680,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         streamUrl = streamUrl,
         cookies = cookies,
         subtitles = subtitles,
-        isAniFam = isAniFam,
+        isAniFam = isAniFamSubject(subject.id),
         targetQuality = targetQuality
     )
 
@@ -1864,7 +1699,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         m3u8Url = m3u8Url,
         cookies = cookies,
         subtitles = subtitles,
-        isAniFam = isAniFam,
+        isAniFam = isAniFamSubject(subject.id),
         targetQuality = targetQuality
     )
 
@@ -1891,13 +1726,13 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
             currentPlayInfo = playInfo,
             currentEpisode = currentEpisode,
             targetQuality = targetQuality,
-            isAniFam = isAniFam,
+            isAniFam = isAniFamSubject(subject.id),
             onProgressUpdate = onProgressUpdate
         )
     }
     fun selectMovieDirect() {
         val subject = selectedSubject ?: return
-        if (subject.id.startsWith("tmdb_") && !isAniFam) {
+        if (subject.id.startsWith("tmdb_") && providerOf(subject.id) != PreferencesManager.PROVIDER_ANIFAM) {
             isPlaybackLoading = true
             selectedStream = null
             if (playInfo == null) {
@@ -1944,12 +1779,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 // Fetch history before setting playInfo to prevent race condition with ExoPlayer
                 val cleanSubjectId = subject.id.removePrefix("anifam_").removePrefix("moviebox_").removePrefix("castle_").removePrefix("mxplayer_")
-                val prefix = when {
-                    isMxPlayer -> "mxplayer"
-                    isCastle -> "castle"
-                    isAniFam -> "anifam"
-                    else -> "moviebox"
-                }
+                val prefix = subjectIdPrefix(subject.id)
                 val existingProgress = repository.getHistoryById("${prefix}_$cleanSubjectId")
                     ?: repository.getHistoryById(subject.id)
                 if (existingProgress != null) {
@@ -1975,7 +1805,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun applyMxPlayerAudioTracks(subject: MovieSubject) {
-        if (!isMxPlayer && !subject.id.startsWith("mxplayer_")) return
+        if (providerOf(subject.id) != PreferencesManager.PROVIDER_MXPLAYER) return
         val mxAudio = com.example.data.network.MxPlayerNetworkClient.getAudioDetectors(subject.id)
         if (mxAudio.isNotEmpty()) {
             selectedSubject = subject.copy(
@@ -1990,7 +1820,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectLanguageResource(resource: com.example.data.model.ResourceDetector) {
         selectedResource = resource
-        if ((isMxPlayer || selectedSubject?.id?.startsWith("mxplayer_") == true) && resource.resourceId.startsWith("mx_audio_")) {
+        if (providerOf(selectedSubject?.id ?: originalSubjectDetail?.id) == PreferencesManager.PROVIDER_MXPLAYER && resource.resourceId.startsWith("mx_audio_")) {
             return
         }
         val originalSubject = originalSubjectDetail ?: selectedSubject ?: return
@@ -2001,7 +1831,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             try {
-                if (!isAniFam && resource.resourceId.startsWith("dub_")) {
+                if (providerOf(originalSubject.id) != PreferencesManager.PROVIDER_ANIFAM && resource.resourceId.startsWith("dub_")) {
                     val dubSubjectId = resource.resourceId.substringAfter("dub_")
                     val dubDetail = repository.getDetail(dubSubjectId)
                     if (dubDetail != null) {
@@ -2052,8 +1882,9 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
 
     // Toggle Favorite operation directly via cloud or local cache per provider
     fun toggleFavorite(subject: MovieSubject) {
+        val subjectProvider = providerOf(subject.id)
         viewModelScope.launch {
-            if (isCastle) {
+            if (subjectProvider == PreferencesManager.PROVIDER_CASTLE) {
                 val cleanId = subject.id.removePrefix("castle_")
                 val currentList = _cloudFavoritesCastle.value
                 val isFav = currentList.any { it.id == cleanId || it.id == subject.id || it.id == "castle_$cleanId" }
@@ -2103,7 +1934,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-            } else if (isAniFam) {
+            } else if (subjectProvider == PreferencesManager.PROVIDER_ANIFAM) {
                 val rawNum = subject.id.removePrefix("anifam_")
                 val numId = rawNum.toIntOrNull() ?: return@launch
                 val currentList = _cloudFavoritesAniFam.value
@@ -2156,7 +1987,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-            } else if (isMxPlayer || subject.id.startsWith("mxplayer_")) {
+            } else if (subjectProvider == PreferencesManager.PROVIDER_MXPLAYER) {
                 val cleanId = subject.id.removePrefix("mxplayer_")
                 val localId = "mxplayer_$cleanId"
                 val isLocalFav = repository.isFavoriteDirect(localId) || repository.isFavoriteDirect(subject.id) || repository.isFavoriteDirect(cleanId)
@@ -2244,32 +2075,12 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshWatchlist() {
-        if (isMxPlayer || !isLoggedIn) {
-            return // MX Player uses local watchlist only; keep local favorites if not logged in
+        if (!isLoggedIn) {
+            return
         }
         viewModelScope.launch {
-            if (isCastle) {
-                try {
-                    val token = prefs.castleAuthToken?.takeIf { it.isNotBlank() } ?: ""
-                    val uid = prefs.castleUserId?.takeIf { it.isNotBlank() } ?: currentUserProfile?.userId ?: ""
-                    if (token.isNotBlank() && uid.isNotBlank()) {
-                        val items = CastleNetworkClient.getWatchlist(token, uid, page = 1)
-                        val favorites = items.map { movie ->
-                            FavoriteEntity(
-                                id = if (movie.id.startsWith("castle_")) movie.id else "castle_${movie.id}",
-                                name = movie.name,
-                                poster = movie.poster,
-                                isTvShow = movie.isTvShow,
-                                rating = movie.rating,
-                                year = movie.year
-                            )
-                        }
-                        _cloudFavoritesCastle.value = favorites
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.e("MovieViewModel", "Failed to refresh Castle watchlist", e)
-                }
-            } else if (isAniFam) {
+            // Unified watchlist: refresh MovieBox and AniFam cloud watchlists concurrently.
+            launch {
                 try {
                     val response = aniFamApi.getWatchlist(page = 1)
                     val favorites = response.data.map { item ->
@@ -2286,43 +2097,46 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                 } catch (e: Exception) {
                     android.util.Log.e("MovieViewModel", "Failed to refresh AniFam watchlist", e)
                 }
-            } else {
-                try {
-                    val api = MovieBoxRetrofitClient.getApi(prefs)
-                    val response = api.getWatchlist(page = 1, pageSize = 100)
-                    if (response.code == 0) {
-                        val items = response.data?.items ?: emptyList()
-                        val favorites = items.mapNotNull { item ->
-                            val sub = item.subject ?: return@mapNotNull null
-                            FavoriteEntity(
-                                id = sub.subjectId,
-                                name = sub.title,
-                                poster = sub.cover?.get("url") ?: "",
-                                isTvShow = sub.subjectType == 2,
-                                rating = sub.imdbRatingValue.takeIf { it.isNotBlank() && it != "0" && it != "0.0" },
-                                year = if (sub.releaseDate.length >= 4) sub.releaseDate.take(4) else null
-                            )
-                        }
-                        _cloudFavoritesMovieBox.value = favorites
+            }
+            try {
+                val api = MovieBoxRetrofitClient.getApi(prefs)
+                val response = api.getWatchlist(page = 1, pageSize = 100)
+                if (response.code == 0) {
+                    val items = response.data?.items ?: emptyList()
+                    val favorites = items.mapNotNull { item ->
+                        val sub = item.subject ?: return@mapNotNull null
+                        FavoriteEntity(
+                            id = sub.subjectId,
+                            name = sub.title,
+                            poster = sub.cover?.get("url") ?: "",
+                            isTvShow = sub.subjectType == 2,
+                            rating = sub.imdbRatingValue.takeIf { it.isNotBlank() && it != "0" && it != "0.0" },
+                            year = if (sub.releaseDate.length >= 4) sub.releaseDate.take(4) else null
+                        )
                     }
-                } catch (e: Exception) {
-                    android.util.Log.e("MovieViewModel", "Failed to refresh MovieBox watchlist", e)
+                    _cloudFavoritesMovieBox.value = favorites
                 }
+            } catch (e: Exception) {
+                android.util.Log.e("MovieViewModel", "Failed to refresh MovieBox watchlist", e)
             }
         }
     }
 
     fun isFavoriteFlow(id: String): Flow<Boolean> {
         val cleanId = id.removePrefix("anifam_").removePrefix("moviebox_").removePrefix("castle_").removePrefix("mxplayer_")
-        return favoritesList.map { list -> 
-            list.any { 
-                when {
-                    isMxPlayer -> it.id == id || it.id == "mxplayer_$cleanId" || it.id.removePrefix("mxplayer_") == cleanId
-                    isCastle -> it.id == id || it.id == "castle_$cleanId" || it.id.removePrefix("castle_") == cleanId
-                    isAniFam -> it.id == id || it.id == "anifam_$cleanId" || it.id.removePrefix("anifam_") == cleanId
-                    else -> (!it.id.startsWith("castle_") && !it.id.startsWith("anifam_") && !it.id.startsWith("mxplayer_")) && (it.id == id || it.id == cleanId || it.id == "moviebox_$cleanId" || it.id.removePrefix("moviebox_") == cleanId)
-                }
-            } 
+        val prefix = when (providerOf(id)) {
+            PreferencesManager.PROVIDER_ANIFAM -> "anifam_"
+            PreferencesManager.PROVIDER_CASTLE -> "castle_"
+            PreferencesManager.PROVIDER_MXPLAYER -> "mxplayer_"
+            else -> "moviebox_"
+        }
+        return favoritesList.map { list ->
+            list.any { item ->
+                item.id == id ||
+                    item.id == cleanId ||
+                    item.id == "$prefix$cleanId" ||
+                    item.id.removePrefix(prefix) == cleanId
+            }
         }
     }
 
@@ -2330,9 +2144,9 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
         playerViewModel.updatePlaybackProgress(
             subject = selectedSubject,
             selectedResource = selectedResource,
-            isAniFam = isAniFam,
-            isCastle = isCastle,
-            isMxPlayer = isMxPlayer,
+            isAniFam = isAniFamSubject(selectedSubject?.id),
+            isCastle = isCastleSubject(selectedSubject?.id),
+            isMxPlayer = isMxPlayerSubject(selectedSubject?.id),
             isLoggedIn = isLoggedIn,
             positionMs = positionMs,
             durationMs = durationMs
@@ -2340,7 +2154,8 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
     private var syncAniFamJob: kotlinx.coroutines.Job? = null
 
     fun syncAniFamHistory() {
-        if (!isAniFam || !isLoggedIn) return
+        if (!isLoggedIn) return
+        if (prefs.anifamAuthToken.isNullOrEmpty()) return
         syncAniFamJob?.cancel()
         syncAniFamJob = viewModelScope.launch {
             try {
@@ -2422,13 +2237,17 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteHistoryForSubject(subjectId: String, episodesList: List<HistoryEntity>) {
         val cleanSubjectId = subjectId.removePrefix("anifam_").removePrefix("moviebox_").removePrefix("castle_").removePrefix("mxplayer_")
-        if (isAniFam) {
+        val subjectProvider = providerOf(subjectId)
+        val subjectIsAniFam = subjectProvider == PreferencesManager.PROVIDER_ANIFAM
+        val subjectIsCastle = subjectProvider == PreferencesManager.PROVIDER_CASTLE
+        val subjectIsMx = subjectProvider == PreferencesManager.PROVIDER_MXPLAYER
+        if (subjectIsAniFam) {
             prefs.addDeletedAniFamAnimeId(cleanSubjectId)
         }
         viewModelScope.launch {
-            // Delete from Room immediately so UI updates instantly (scoped to active provider)
+            // Delete from Room immediately so UI updates instantly (scoped to the title's provider)
             when {
-                isMxPlayer || subjectId.startsWith("mxplayer_") -> {
+                subjectIsMx -> {
                     repository.deleteHistoryBySubject("mxplayer_$cleanSubjectId")
                     episodesList.forEach { item ->
                         val cleanItemId = item.id.removePrefix("moviebox_").removePrefix("mxplayer_")
@@ -2437,7 +2256,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                         repository.deleteHistory("moviebox_mxplayer_$cleanItemId")
                     }
                 }
-                isCastle -> {
+                subjectIsCastle -> {
                     repository.deleteHistoryBySubject("castle_$cleanSubjectId")
                     episodesList.forEach { item ->
                         val cleanItemId = item.id.removePrefix("castle_")
@@ -2445,7 +2264,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
                         repository.deleteHistory("castle_$cleanItemId")
                     }
                 }
-                isAniFam -> {
+                subjectIsAniFam -> {
                     repository.deleteHistoryBySubject("anifam_$cleanSubjectId")
                     episodesList.forEach { item ->
                         val cleanItemId = item.id.removePrefix("anifam_")
@@ -2464,7 +2283,7 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             // Cloud delete for AniFam
-            if (isAniFam) {
+            if (subjectIsAniFam) {
                 val animeId = cleanSubjectId.toIntOrNull()
                 if (animeId != null) {
                     // Delete anime from AniFam continue-watching (endpoint deletes by anime_id)
@@ -2485,21 +2304,27 @@ class MovieViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun deleteHistoryItemInternal(id: String) {
         val clean = id.removePrefix("anifam_").removePrefix("anifam_").removePrefix("moviebox_").removePrefix("castle_").removePrefix("mxplayer_")
+        val itemProvider = when {
+            id.startsWith("mxplayer_") || id.startsWith("moviebox_mxplayer_") -> PreferencesManager.PROVIDER_MXPLAYER
+            id.startsWith("castle_") || id.startsWith("moviebox_castle_") -> PreferencesManager.PROVIDER_CASTLE
+            id.startsWith("anifam_") || id.startsWith("moviebox_anifam_") -> PreferencesManager.PROVIDER_ANIFAM
+            else -> PreferencesManager.PROVIDER_MOVIEBOX
+        }
         repository.deleteHistory(id)
-        when {
-            isMxPlayer || id.startsWith("mxplayer_") || id.startsWith("moviebox_mxplayer_") -> {
+        when (itemProvider) {
+            PreferencesManager.PROVIDER_MXPLAYER -> {
                 repository.deleteHistory("mxplayer_$clean")
                 repository.deleteHistory("moviebox_mxplayer_$clean")
             }
-            isCastle || id.startsWith("castle_") -> repository.deleteHistory("castle_$clean")
-            isAniFam || id.startsWith("anifam_") -> {
+            PreferencesManager.PROVIDER_CASTLE -> repository.deleteHistory("castle_$clean")
+            PreferencesManager.PROVIDER_ANIFAM -> {
                 repository.deleteHistory("anifam_$clean")
                 repository.deleteHistory("anifam_anifam_$clean")
             }
             else -> repository.deleteHistory("moviebox_$clean")
         }
 
-        if (isAniFam) {
+        if (itemProvider == PreferencesManager.PROVIDER_ANIFAM) {
             val animeId = clean.substringBefore("_S").toIntOrNull()
             val epNum = if (clean.contains("_E")) {
                 clean.substringAfterLast("_E").toIntOrNull() ?: 1

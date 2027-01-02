@@ -124,13 +124,18 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             .removePrefix("moviebox_")
             .removePrefix("castle_")
             .removePrefix("mxplayer_")
-        if (isAniFam) {
+        // Routing is derived from the subject id so MovieBox and AniFam history
+        // coexist in the unified shell regardless of legacy provider flags.
+        val subjectIsAniFam = targetSubject.id.startsWith("anifam_") || targetSubject.id.startsWith("moviebox_anifam_")
+        val subjectIsCastle = targetSubject.id.startsWith("castle_") || targetSubject.id.startsWith("moviebox_castle_")
+        val subjectIsMx = targetSubject.id.startsWith("mxplayer_") || targetSubject.id.startsWith("moviebox_mxplayer_")
+        if (subjectIsAniFam) {
             prefs.removeDeletedAniFamAnimeId(cleanSubjectId)
         }
         val prefix = when {
-            isMxPlayer || targetSubject.id.startsWith("mxplayer_") -> "mxplayer"
-            isCastle -> "castle"
-            isAniFam -> "anifam"
+            subjectIsMx -> "mxplayer"
+            subjectIsCastle -> "castle"
+            subjectIsAniFam -> "anifam"
             else -> "moviebox"
         }
         val id = if (targetSubject.isTvShow) {
@@ -146,9 +151,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     HistoryEntity(
                         id = id,
                         subjectId = when {
-                            isMxPlayer || targetSubject.id.startsWith("mxplayer_") -> "mxplayer_$cleanSubjectId"
-                            isCastle -> "castle_$cleanSubjectId"
-                            isAniFam -> "anifam_$cleanSubjectId"
+                            subjectIsMx -> "mxplayer_$cleanSubjectId"
+                            subjectIsCastle -> "castle_$cleanSubjectId"
+                            subjectIsAniFam -> "anifam_$cleanSubjectId"
                             else -> targetSubject.id
                         },
                         name = targetSubject.name,
@@ -161,7 +166,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 )
 
-                if (isAniFam && isLoggedIn) {
+                if (subjectIsAniFam && isLoggedIn) {
                     val epNum = currentEpisode?.episodeNumber ?: 1
                     val numId = targetSubject.id.removePrefix("anifam_").toIntOrNull()
                     if (numId != null) {

@@ -63,10 +63,8 @@ fun ManageCategoriesScreen(
     val activeIds = activeCategories.map { it.first }
     var showAdultWarningDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(viewModel.isAniFam) {
-        if (viewModel.isAniFam) {
-            viewModel.loadAniFamGenres()
-        }
+    LaunchedEffect(Unit) {
+        viewModel.loadAniFamGenres()
     }
 
     BackHandler {
@@ -96,13 +94,13 @@ fun ManageCategoriesScreen(
                 .padding(16.dp)
         ) {
             Text(
-                text = if (viewModel.isAniFam) "Select Anime Genres to pin to your Home Feed" else "Customize your Home Feed",
+                text = "Customize your Home Feed",
                 color = TextSecondary,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(bottom = 20.dp)
             )
 
-            if (viewModel.isAniFam) {
+            if (false) {
                 if (viewModel.isLoadingAniFamGenres && viewModel.aniFamGenres.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -176,10 +174,19 @@ fun ManageCategoriesScreen(
                     }
                 }
             } else {
-                val candidateCategories = if (viewModel.isCastle) availableCastleCategories else availableMovieBoxCategories
+                val candidateCategories = availableMovieBoxCategories
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item {
+                        Text(
+                            text = "MovieBox Categories",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
                     items(candidateCategories) { cat ->
                         val isAdded = activeIds.contains(cat.first)
 
@@ -221,6 +228,47 @@ fun ManageCategoriesScreen(
                                         contentDescription = "Add",
                                         tint = Color.White
                                     )
+                                }
+                            }
+                        }
+                    }
+                    if (viewModel.aniFamGenres.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Anime Genres",
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                            )
+                        }
+                        items(viewModel.aniFamGenres) { genre ->
+                            val isAdded = activeIds.contains(genre.id)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(ObsidianCard, RoundedCornerShape(12.dp))
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = genre.name,
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (isAdded) viewModel.removeCategory(genre.id)
+                                        else viewModel.addCategory(genre.id, genre.name)
+                                    }
+                                ) {
+                                    if (isAdded) {
+                                        Icon(Icons.Default.Remove, contentDescription = "Remove", tint = CinematicRed)
+                                    } else {
+                                        Icon(Icons.Default.Add, contentDescription = "Add", tint = Color.White)
+                                    }
                                 }
                             }
                         }

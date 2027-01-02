@@ -1026,7 +1026,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         streamUrl: String,
         cookies: String = "",
         subtitles: List<SubtitleItem> = emptyList(),
-        isAniFam: Boolean = prefs.isAniFam,
+        isAniFam: Boolean = subject.id.startsWith("anifam_") || subject.id.startsWith("moviebox_anifam_"),
         targetQuality: String? = null
     ) {
         if (!ensureStorageAccess(context)) return
@@ -1243,7 +1243,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         m3u8Url: String,
         cookies: String = "",
         subtitles: List<SubtitleItem> = emptyList(),
-        isAniFam: Boolean = prefs.isAniFam,
+        isAniFam: Boolean = subject.id.startsWith("anifam_") || subject.id.startsWith("moviebox_anifam_"),
         targetQuality: String? = null
     ) {
         if (!ensureStorageAccess(context)) return
@@ -1669,7 +1669,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         currentPlayInfo: PlayInfo?,
         currentEpisode: Episode?,
         targetQuality: String? = null,
-        isAniFam: Boolean = prefs.isAniFam,
+        isAniFam: Boolean = subject.id.startsWith("anifam_") || subject.id.startsWith("moviebox_anifam_"),
         onProgressUpdate: ((Int, Int) -> Unit)? = null
     ) {
         if (episodes.isEmpty()) return

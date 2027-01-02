@@ -91,12 +91,24 @@ class PreferencesManager(context: Context) {
         }
     }
 
+    /**
+     * Unified shell: MovieBox is always the base provider. AniFam content is merged in
+     * automatically, so legacy values (anifam/castle/mxplayer/music) are migrated to
+     * MovieBox on read. Per-title behaviour is derived from the subject id prefix.
+     */
     var activeProvider: String
         get() {
             val saved = prefs.getString(KEY_ACTIVE_PROVIDER, PROVIDER_MOVIEBOX) ?: PROVIDER_MOVIEBOX
-            return if (saved == PROVIDER_MXPLAYER) PROVIDER_MOVIEBOX else saved
+            if (saved != PROVIDER_MOVIEBOX) {
+                prefs.edit().putString(KEY_ACTIVE_PROVIDER, PROVIDER_MOVIEBOX).apply()
+            }
+            return PROVIDER_MOVIEBOX
         }
         set(value) = prefs.edit().putString(KEY_ACTIVE_PROVIDER, value).apply()
+
+    /** True when the unified MovieBox + AniFam shell is active (always). */
+    val isUnified: Boolean
+        get() = true
 
     val isAniFam: Boolean
         get() = activeProvider == PROVIDER_ANIFAM

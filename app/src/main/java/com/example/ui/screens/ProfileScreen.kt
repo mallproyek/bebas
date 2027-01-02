@@ -113,12 +113,12 @@ fun AuthSheet(
                     )
                 }
 
-                // Display Name Input (Only in Register Mode for AniFam or Castle)
-                if (isRegisterMode && (viewModel.isAniFam || viewModel.isCastle)) {
+                // Display Name Input (Register Mode)
+                if (isRegisterMode) {
                     OutlinedTextField(
                         value = displayName,
                         onValueChange = { displayName = it },
-                        label = { Text(if (viewModel.isCastle) "Nickname (Optional)" else "Display Name") },
+                        label = { Text("Display Name (Optional)") },
                         leadingIcon = { Icon(Icons.Filled.Person, contentDescription = "Name") },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -157,8 +157,8 @@ fun AuthSheet(
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                // Password Input (Not used by Castle - Castle uses OTP code exclusively)
-                if (!viewModel.isCastle) {
+                // Password Input
+                run {
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
@@ -181,8 +181,8 @@ fun AuthSheet(
                     )
                 }
 
-                // OTP Code Input (only in Register Mode for MovieBox, or always for Castle)
-                if ((isRegisterMode && !viewModel.isAniFam) || viewModel.isCastle) {
+                // OTP Code Input (Register Mode)
+                if (isRegisterMode) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -252,60 +252,21 @@ fun AuthSheet(
                             errorMessage = "Please enter a valid email address"
                             return@Button
                         }
-                        if (viewModel.isCastle) {
-                            if (otp.isEmpty()) {
-                                errorMessage = "Please enter the OTP verification code"
-                                return@Button
-                            }
-                            if (isRegisterMode) {
-                                viewModel.registerAccount(email, "", otp, onSuccess = {
-                                    Toast.makeText(context, "Account created successfully!", Toast.LENGTH_SHORT).show()
-                                    onDismiss()
-                                }, onError = { err ->
-                                    errorMessage = err
-                                }, displayName = displayName)
-                            } else {
-                                viewModel.loginWithPassword(email, otp, onSuccess = {
-                                    Toast.makeText(context, "Signed in successfully!", Toast.LENGTH_SHORT).show()
-                                    onDismiss()
-                                }, onError = { err ->
-                                    errorMessage = err
-                                })
-                            }
-                            return@Button
-                        }
                         if (password.isEmpty()) {
                             errorMessage = "Password cannot be empty"
                             return@Button
                         }
                         if (isRegisterMode) {
-                            if (viewModel.isAniFam) {
-                                if (displayName.isBlank()) {
-                                    errorMessage = "Please enter your display name"
-                                    return@Button
-                                }
-                                if (password.length < 8) {
-                                    errorMessage = "Password must be at least 8 characters"
-                                    return@Button
-                                }
-                                viewModel.registerAccount(email, password, "", onSuccess = {
-                                    Toast.makeText(context, "Account created successfully!", Toast.LENGTH_SHORT).show()
-                                    onDismiss()
-                                }, onError = { err ->
-                                    errorMessage = err
-                                }, displayName = displayName)
-                            } else {
-                                if (otp.isEmpty()) {
-                                    errorMessage = "Please enter the OTP verification code"
-                                    return@Button
-                                }
-                                viewModel.registerAccount(email, password, otp, onSuccess = {
-                                    Toast.makeText(context, "Account created successfully!", Toast.LENGTH_SHORT).show()
-                                    onDismiss()
-                                }, onError = { err ->
-                                    errorMessage = err
-                                })
+                            if (otp.isEmpty()) {
+                                errorMessage = "Please enter the OTP verification code"
+                                return@Button
                             }
+                            viewModel.registerAccount(email, password, otp, onSuccess = {
+                                Toast.makeText(context, "Account created successfully!", Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            }, onError = { err ->
+                                errorMessage = err
+                            }, displayName = displayName)
                         } else {
                             viewModel.loginWithPassword(email, password, onSuccess = {
                                 Toast.makeText(context, "Signed in successfully!", Toast.LENGTH_SHORT).show()

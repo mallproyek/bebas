@@ -12,6 +12,7 @@ import com.example.data.network.MovieBoxApi
 import com.example.data.network.MxPlayerNetworkClient
 import com.example.data.preferences.PreferencesManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -53,14 +54,15 @@ class MovieRepository(
 
     suspend fun deleteHistoryBySubject(subjectId: String) = withContext(Dispatchers.IO) {
         val clean = subjectId.removePrefix("anifam_").removePrefix("moviebox_").removePrefix("castle_").removePrefix("mxplayer_")
-        if (isMxPlayer) {
-            dao.deleteHistoryBySubject(subjectId, "mxplayer_$clean", "mxplayer_$clean")
-        } else if (isCastle) {
-            dao.deleteHistoryBySubject(subjectId, "castle_$clean", "castle_$clean")
-        } else if (isAniFam) {
-            dao.deleteHistoryBySubject(subjectId, "anifam_$clean", "anifam_$clean")
-        } else {
-            dao.deleteHistoryBySubject(subjectId, "moviebox_$clean", clean)
+        when {
+            subjectId.startsWith("mxplayer_") || subjectId.startsWith("moviebox_mxplayer_") ->
+                dao.deleteHistoryBySubject(subjectId, "mxplayer_$clean", "mxplayer_$clean")
+            subjectId.startsWith("castle_") ->
+                dao.deleteHistoryBySubject(subjectId, "castle_$clean", "castle_$clean")
+            subjectId.startsWith("anifam_") ->
+                dao.deleteHistoryBySubject(subjectId, "anifam_$clean", "anifam_$clean")
+            else ->
+                dao.deleteHistoryBySubject(subjectId, "moviebox_$clean", clean)
         }
     }
 
@@ -147,13 +149,14 @@ class MovieRepository(
         }
     }
 
+    /**
+     * Unified feed cache key. MovieBox + AniFam are merged into one shell, so a single
+     * cache namespace is used (region-scoped because MovieBox content is region dependent).
+     */
     val providerCacheKey: String
         get() {
-            if (isMxPlayer) return "mxplayer"
-            if (isCastle) return "castle"
-            if (isAniFam) return "anifam"
             val iso = prefs?.localIso?.lowercase()?.ifEmpty { "in" } ?: "in"
-            return "moviebox_$iso"
+            return "unified_$iso"
         }
 
     fun clearFeedCache(clearDisk: Boolean = true) {
@@ -265,65 +268,61 @@ class MovieRepository(
         defaultAniFamGenres
     }
 
+    /**
+     * Unified trending rail: MovieBox and AniFam are fetched concurrently and merged.
+     * MovieBox items keep their raw ids, AniFam items keep the `anifam_` prefix so the
+     * detail/player dispatch can route them correctly.
+     */
     suspend fun getTrending(page: Int = 1, pageSize: Int = 20): List<MovieSubject> = withContext(Dispatchers.IO) {
         val providerKey = providerCacheKey
         val cached = if (page == 1) getCachedTrending() else emptyList()
-        if (isMxPlayer) {
-            try {
-                val homeSec = getCategorySections(0, 1)
-                val list = homeSec.firstOrNull()?.items ?: emptyList()
-                if (list.isNotEmpty()) {
-                    memoryTrendingCache[providerKey] = list
-                    if (page == 1) saveMoviesToDisk("trending_$providerKey", list)
-                }
-                if (list.isNotEmpty()) list else cached
-            } catch (e: Exception) {
-                cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
+
+        val movieBoxDeferred = async { fetchMovieBoxTrending(page, pageSize) }
+        val aniFamDeferred = async { fetchAniFamTrending() }
+        val merged = mergeUnified(movieBoxDeferred.await(), aniFamDeferred.await())
+
+        if (merged.isNotEmpty()) {
+            if (page == 1) {
+                memoryTrendingCache[providerKey] = merged
+                saveMoviesToDisk("trending_$providerKey", merged)
             }
-        } else if (isCastle) {
-            try {
-                val homeSec = getCategorySections(0, 1)
-                val bannerSec = homeSec.firstOrNull { it.type == "BANNER" }
-                val list = bannerSec?.items ?: homeSec.firstOrNull()?.items ?: emptyList()
-                if (list.isNotEmpty()) {
-                    memoryTrendingCache[providerKey] = list
-                    if (page == 1) saveMoviesToDisk("trending_$providerKey", list)
-                }
-                if (list.isNotEmpty()) list else cached
-            } catch (e: Exception) {
-                cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
-            }
-        } else if (isAniFam) {
-            try {
-                val home = retryWithBackoff { aniFamApi.getHome() }
-                val list = (if (home.trending.isNotEmpty()) home.trending else home.spotlight).map { it.toMovieSubject() }
-                if (list.isNotEmpty()) {
-                    memoryTrendingCache[providerKey] = list
-                    if (page == 1) saveMoviesToDisk("trending_anifam", list)
-                }
-                if (list.isNotEmpty()) list else cached
-            } catch (e: Exception) {
-                cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
-            }
+            merged
         } else {
-            try {
-                val response = retryWithBackoff { api.getTrending(page, pageSize) }
-                val list = response.data?.let { data ->
-                    if (data.list.isNotEmpty()) data.list else data.items
-                } ?: emptyList()
-                if ((response.code == 200 || response.code == 0) && list.isNotEmpty()) {
-                    if (page == 1) {
-                        memoryTrendingCache[providerKey] = list
-                        saveMoviesToDisk("trending_${providerKey}", list)
-                    }
-                    list
-                } else {
-                    cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
-                }
-            } catch (e: Exception) {
-                cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
-            }
+            cached.ifEmpty { memoryTrendingCache[providerKey] ?: emptyList() }
         }
+    }
+
+    private suspend fun fetchMovieBoxTrending(page: Int, pageSize: Int): List<MovieSubject> {
+        return try {
+            val response = retryWithBackoff { api.getTrending(page, pageSize) }
+            val list = response.data?.let { data ->
+                if (data.list.isNotEmpty()) data.list else data.items
+            } ?: emptyList()
+            if (response.code == 200 || response.code == 0) list else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private suspend fun fetchAniFamTrending(): List<MovieSubject> {
+        return try {
+            val home = retryWithBackoff { aniFamApi.getHome() }
+            (if (home.trending.isNotEmpty()) home.trending else home.spotlight).map { it.toMovieSubject() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Merges two provider lists, dropping duplicate titles while keeping MovieBox first. */
+    private fun mergeUnified(primary: List<MovieSubject>, secondary: List<MovieSubject>): List<MovieSubject> {
+        if (secondary.isEmpty()) return primary
+        val seen = primary.map { it.name.trim().lowercase() }.toMutableSet()
+        val out = primary.toMutableList()
+        secondary.forEach { item ->
+            val key = item.name.trim().lowercase()
+            if (key.isNotEmpty() && seen.add(key)) out.add(item)
+        }
+        return out
     }
 
     suspend fun getPlaylistContent(
@@ -335,7 +334,6 @@ class MovieRepository(
         page: Int = 1,
         perPage: Int = 50
     ): List<MovieSubject> = withContext(Dispatchers.IO) {
-        if (isAniFam) return@withContext emptyList()
         try {
             val resp: HomeListResponse = retryWithBackoff {
                 api.getPlaylistContent(
@@ -360,7 +358,7 @@ class MovieRepository(
         page: Int = 1,
         perPage: Int = 50
     ): List<MovieSubject> = withContext(Dispatchers.IO) {
-        if (isAniFam || type.isBlank()) return@withContext emptyList()
+        if (type.isBlank()) return@withContext emptyList()
         try {
             val resp: HomeListResponse = retryWithBackoff {
                 api.getGenreTop(type = type, page = page, perPage = perPage)
@@ -393,7 +391,7 @@ class MovieRepository(
         page: Int = 1,
         perPage: Int = 100
     ): Pair<List<MovieSubject>, List<com.example.data.model.RankingCategory>> = withContext(Dispatchers.IO) {
-        if (isAniFam) return@withContext Pair(emptyList(), emptyList())
+
         try {
             val resp: HomeListResponse = retryWithBackoff {
                 api.getRankingList(
@@ -414,19 +412,19 @@ class MovieRepository(
     }
 
     suspend fun getDetailRec(subjectId: String): List<MovieSubject> = withContext(Dispatchers.IO) {
-        if (isMxPlayer || isMxPlayerSubject(subjectId)) {
+        if (isMxPlayerSubject(subjectId)) {
             try {
                 MxPlayerNetworkClient.getRecommendations(subjectId)
             } catch (_: Exception) {
                 emptyList()
             }
-        } else if (isCastle) {
+        } else if (isCastleSubject(subjectId)) {
             try {
                 CastleNetworkClient.getRecommendations(subjectId)
             } catch (e: Exception) {
                 emptyList()
             }
-        } else if (isAniFam) {
+        } else if (isAniFamSubject(subjectId)) {
             val numId = parseAniFamId(subjectId)
             val cached = if (numId != null) aniFamDetailCache[numId] else null
             if (cached != null && cached.recommended.isNotEmpty()) {
@@ -451,115 +449,98 @@ class MovieRepository(
         }
     }
 
+    /**
+     * Unified home sections: MovieBox sections are primary; AniFam rails are appended
+     * (with their `anifam://` deep links preserved for the browse screen).
+     */
     suspend fun getCategorySections(categoryId: Int, page: Int = 1, pageSize: Int = 50): List<CategorySection> = withContext(Dispatchers.IO) {
         val providerKey = providerCacheKey
         val cacheKey = "${providerKey}_$categoryId"
         val cached = if (page == 1) getCachedCategorySections(categoryId) else (memorySectionsCache[cacheKey] ?: emptyList())
-        if (isMxPlayer) {
-            try {
-                val sections = MxPlayerNetworkClient.getHomeSections()
-                if (sections.isNotEmpty()) {
-                    memorySectionsCache[cacheKey] = sections
-                    if (page == 1) saveSectionsToDisk(cacheKey, sections)
-                    sections
-                } else cached
-            } catch (e: Exception) {
-                cached
-            }
-        } else if (isCastle) {
-            try {
-                val sections = CastleNetworkClient.getCategorySections(categoryId, page)
-                if (sections.isNotEmpty()) {
-                    memorySectionsCache[cacheKey] = sections
-                    if (page == 1) saveSectionsToDisk(cacheKey, sections)
-                    sections
-                } else cached
-            } catch (e: Exception) {
-                cached
-            }
-        } else if (isAniFam) {
-            try {
-                if (categoryId == 0 || categoryId == 2) {
-                    val home = retryWithBackoff { aniFamApi.getHome() }
-                    val sections = mutableListOf<CategorySection>()
-                    if (home.spotlight.isNotEmpty()) {
-                        sections.add(CategorySection("Spotlight", "SPOTLIGHT", home.spotlight.map { it.toMovieSubject() }))
-                    }
-                    if (home.trending.isNotEmpty()) {
-                        sections.add(CategorySection("Trending Anime", "TRENDING", home.trending.map { it.toMovieSubject() }, deepLink = "anifam://browse?sort=popular"))
-                    }
-                    if (home.latest.isNotEmpty()) {
-                        sections.add(CategorySection("Latest Episodes", "LATEST", home.latest.map { it.toMovieSubject() }, deepLink = "anifam://browse"))
-                    }
-                    if (home.new_releases.isNotEmpty()) {
-                        sections.add(CategorySection("New Releases", "NEW", home.new_releases.map { it.toMovieSubject() }, deepLink = "anifam://browse?sort=recent"))
-                    }
-                    if (home.top_airing.isNotEmpty()) {
-                        sections.add(CategorySection("Top Airing", "AIRING", home.top_airing.map { it.toMovieSubject() }, deepLink = "anifam://browse?status=airing&sort=popular"))
-                    }
-                    if (home.most_popular.isNotEmpty()) {
-                        sections.add(CategorySection("Most Popular", "POPULAR", home.most_popular.map { it.toMovieSubject() }, deepLink = "anifam://browse?sort=popular"))
-                    }
-                    if (home.completed.isNotEmpty()) {
-                        sections.add(CategorySection("Completed Anime", "COMPLETED", home.completed.map { it.toMovieSubject() }, deepLink = "anifam://browse?status=completed&sort=popular"))
-                    }
-                    if (home.top_movies.isNotEmpty()) {
-                        sections.add(CategorySection("Top Anime Movies", "MOVIES", home.top_movies.map { it.toMovieSubject() }, deepLink = "anifam://browse?type=movie&sort=popular"))
-                    }
-                    if (sections.isNotEmpty()) {
-                        memorySectionsCache[cacheKey] = sections
-                        if (page == 1) saveSectionsToDisk(cacheKey, sections)
-                    }
-                    if (sections.isNotEmpty()) sections else cached
-                } else {
-                    val genreItem = getAniFamGenres().find { it.id == categoryId }
-                    val slug = genreItem?.slug
-                    val browse = retryWithBackoff { aniFamApi.browse(genre = slug, page = page) }
-                    val items = browse.data.map { it.toMovieSubject() }
-                    val sec = listOf(CategorySection(genreItem?.name ?: "Anime", "GENRE", items, deepLink = "anifam://browse?genre=${slug ?: ""}"))
-                    if (items.isNotEmpty()) {
-                        memorySectionsCache[cacheKey] = sec
-                        if (page == 1) saveSectionsToDisk(cacheKey, sec)
-                    }
-                    if (items.isNotEmpty()) sec else cached
-                }
-            } catch (e: Exception) {
-                cached
-            }
+
+        val movieBoxDeferred = async { fetchMovieBoxSections(categoryId, page, pageSize) }
+        val aniFamDeferred = async { fetchAniFamSections(categoryId, page) }
+        val merged = mergeSections(movieBoxDeferred.await(), aniFamDeferred.await())
+
+        if (merged.isNotEmpty()) {
+            memorySectionsCache[cacheKey] = merged
+            if (page == 1) saveSectionsToDisk(cacheKey, merged)
+            merged
         } else {
-            try {
-                val response = retryWithBackoff { api.getList(GetListRequest(categoryId, page, pageSize)) }
-                val sections = response.data?.sections ?: emptyList()
-                if ((response.code == 200 || response.code == 0) && sections.isNotEmpty()) {
-                    if (page == 1) {
-                        memorySectionsCache[cacheKey] = sections
-                        saveSectionsToDisk(cacheKey, sections)
-                    }
-                    sections
-                } else {
-                    cached
-                }
-            } catch (e: Exception) {
-                cached
-            }
+            cached
         }
+    }
+
+    private suspend fun fetchMovieBoxSections(categoryId: Int, page: Int, pageSize: Int): List<CategorySection> {
+        return try {
+            val response = retryWithBackoff { api.getList(GetListRequest(categoryId, page, pageSize)) }
+            val sections = response.data?.sections ?: emptyList()
+            if (response.code == 200 || response.code == 0) sections else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private suspend fun fetchAniFamSections(categoryId: Int, page: Int): List<CategorySection> {
+        return try {
+            if (categoryId == 0 || categoryId == 2) {
+                val home = retryWithBackoff { aniFamApi.getHome() }
+                val sections = mutableListOf<CategorySection>()
+                if (home.spotlight.isNotEmpty()) {
+                    sections.add(CategorySection("Spotlight", "SPOTLIGHT", home.spotlight.map { it.toMovieSubject() }))
+                }
+                if (home.trending.isNotEmpty()) {
+                    sections.add(CategorySection("Trending Anime", "TRENDING", home.trending.map { it.toMovieSubject() }, deepLink = "anifam://browse?sort=popular"))
+                }
+                if (home.latest.isNotEmpty()) {
+                    sections.add(CategorySection("Latest Episodes", "LATEST", home.latest.map { it.toMovieSubject() }, deepLink = "anifam://browse"))
+                }
+                if (home.new_releases.isNotEmpty()) {
+                    sections.add(CategorySection("New Releases", "NEW", home.new_releases.map { it.toMovieSubject() }, deepLink = "anifam://browse?sort=recent"))
+                }
+                if (home.top_airing.isNotEmpty()) {
+                    sections.add(CategorySection("Top Airing", "AIRING", home.top_airing.map { it.toMovieSubject() }, deepLink = "anifam://browse?status=airing&sort=popular"))
+                }
+                if (home.most_popular.isNotEmpty()) {
+                    sections.add(CategorySection("Most Popular", "POPULAR", home.most_popular.map { it.toMovieSubject() }, deepLink = "anifam://browse?sort=popular"))
+                }
+                if (home.completed.isNotEmpty()) {
+                    sections.add(CategorySection("Completed Anime", "COMPLETED", home.completed.map { it.toMovieSubject() }, deepLink = "anifam://browse?status=completed&sort=popular"))
+                }
+                if (home.top_movies.isNotEmpty()) {
+                    sections.add(CategorySection("Top Anime Movies", "MOVIES", home.top_movies.map { it.toMovieSubject() }, deepLink = "anifam://browse?type=movie&sort=popular"))
+                }
+                sections
+            } else {
+                val genreItem = getAniFamGenres().find { it.id == categoryId }
+                val slug = genreItem?.slug
+                val browse = retryWithBackoff { aniFamApi.browse(genre = slug, page = page) }
+                val items = browse.data.map { it.toMovieSubject() }
+                listOf(CategorySection(genreItem?.name ?: "Anime", "GENRE", items, deepLink = "anifam://browse?genre=${slug ?: ""}"))
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Appends AniFam sections after MovieBox sections, skipping rails whose titles already exist. */
+    private fun mergeSections(primary: List<CategorySection>, secondary: List<CategorySection>): List<CategorySection> {
+        if (secondary.isEmpty()) return primary
+        val seen = primary.map { it.title.trim().lowercase() }.toMutableSet()
+        val out = primary.toMutableList()
+        secondary.forEach { sec ->
+            val key = sec.title.trim().lowercase()
+            if (key.isNotEmpty() && seen.add(key)) out.add(sec)
+        }
+        return out
     }
 
     suspend fun getCategoryList(categoryId: Int, page: Int = 1, pageSize: Int = 50): List<MovieSubject> = withContext(Dispatchers.IO) {
         val providerKey = providerCacheKey
         val cacheKey = "${providerKey}_$categoryId"
         val cached = if (page == 1) getCachedCategoryList(categoryId) else (memoryCategoryCache[cacheKey] ?: emptyList())
-        if (isCastle || isAniFam) {
-            val sections = getCategorySections(categoryId, page, pageSize)
-            val allItems = sections.flatMap { it.items }
-            if (allItems.isNotEmpty()) {
-                memoryCategoryCache[cacheKey] = allItems
-                if (page == 1) saveMoviesToDisk(cacheKey, allItems)
-                allItems
-            } else {
-                cached
-            }
-        } else {
+
+        val movieBoxDeferred = async {
             try {
                 val response = retryWithBackoff { api.getList(GetListRequest(categoryId, page, pageSize)) }
                 val sections = response.data?.sections ?: emptyList()
@@ -570,18 +551,22 @@ class MovieRepository(
                 val list = response.data?.let { data ->
                     if (data.list.isNotEmpty()) data.list else data.items
                 } ?: emptyList()
-                if ((response.code == 200 || response.code == 0) && list.isNotEmpty()) {
-                    if (page == 1) {
-                        memoryCategoryCache[cacheKey] = list
-                        saveMoviesToDisk(cacheKey, list)
-                    }
-                    list
-                } else {
-                    cached
-                }
-            } catch (e: Exception) {
-                cached
+                if (response.code == 200 || response.code == 0) list else emptyList()
+            } catch (_: Exception) {
+                emptyList()
             }
+        }
+        val aniFamDeferred = async {
+            fetchAniFamSections(categoryId, page).flatMap { it.items }
+        }
+        val merged = mergeUnified(movieBoxDeferred.await(), aniFamDeferred.await())
+
+        if (merged.isNotEmpty()) {
+            memoryCategoryCache[cacheKey] = merged
+            if (page == 1) saveMoviesToDisk(cacheKey, merged)
+            merged
+        } else {
+            cached
         }
     }
 
@@ -630,17 +615,13 @@ class MovieRepository(
         return subjectId.startsWith("pikashow_")
     }
 
-    private fun isCastleSubject(subjectId: String): Boolean {
-        return subjectId.startsWith("castle_") || (isCastle && !subjectId.startsWith("anifam_") && !subjectId.startsWith("mxplayer_") && !subjectId.startsWith("pikashow_") && !subjectId.startsWith("moviebox_") && !subjectId.startsWith("mb_") && !subjectId.startsWith("tmdb_"))
-    }
+    // Provider routing is strictly subject-id driven. Global prefs flags are not used
+    // anymore, so MovieBox and AniFam titles can coexist in one unified shell.
+    private fun isCastleSubject(subjectId: String): Boolean = subjectId.startsWith("castle_")
 
-    private fun isAniFamSubject(subjectId: String): Boolean {
-        return subjectId.startsWith("anifam_") || (isAniFam && !subjectId.startsWith("castle_") && !subjectId.startsWith("mxplayer_") && !subjectId.startsWith("pikashow_") && !subjectId.startsWith("moviebox_") && !subjectId.startsWith("mb_") && !subjectId.startsWith("tmdb_"))
-    }
+    private fun isAniFamSubject(subjectId: String): Boolean = subjectId.startsWith("anifam_")
 
-    private fun isMxPlayerSubject(subjectId: String): Boolean {
-        return subjectId.startsWith("mxplayer_") || (isMxPlayer && !subjectId.startsWith("castle_") && !subjectId.startsWith("anifam_") && !subjectId.startsWith("pikashow_") && !subjectId.startsWith("moviebox_") && !subjectId.startsWith("mb_") && !subjectId.startsWith("tmdb_"))
-    }
+    private fun isMxPlayerSubject(subjectId: String): Boolean = subjectId.startsWith("mxplayer_")
 
     private fun parseAniFamId(subjectId: String): Int? {
         return subjectId.removePrefix("anifam_").toIntOrNull()
@@ -996,43 +977,34 @@ class MovieRepository(
         }
     }
 
+    /**
+     * Unified search: queries MovieBox and AniFam concurrently and merges results.
+     * AniFam items carry the `anifam_` prefix, MovieBox items stay raw numeric.
+     */
     suspend fun search(query: String, page: Int = 1): List<MovieSubject> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) return@withContext emptyList()
-        if (isMxPlayer) {
-            try {
-                MxPlayerNetworkClient.search(cleanQuery)
-            } catch (e: Exception) {
-                emptyList()
-            }
-        } else if (isCastle) {
-            try {
-                CastleNetworkClient.search(cleanQuery, page)
-            } catch (e: Exception) {
-                emptyList()
-            }
-        } else if (isAniFam) {
-            try {
-                val browse = retryWithBackoff { aniFamApi.search(cleanQuery, page) }
-                browse.data.map { it.toMovieSubject() }
-            } catch (e: Exception) {
-                emptyList()
-            }
-        } else {
+
+        val movieBoxDeferred = async {
             try {
                 val response = retryWithBackoff { api.search(cleanQuery, page, 30) }
                 val items = response.data?.let { data ->
                     if (data.items.isNotEmpty()) data.items else data.list
                 } ?: emptyList()
-                if ((response.code == 200 || response.code == 0) && items.isNotEmpty()) {
-                    items
-                } else {
-                    emptyList()
-                }
-            } catch (e: Exception) {
+                if (response.code == 200 || response.code == 0) items else emptyList()
+            } catch (_: Exception) {
                 emptyList()
             }
         }
+        val aniFamDeferred = async {
+            try {
+                val browse = retryWithBackoff { aniFamApi.search(cleanQuery, page) }
+                browse.data.map { it.toMovieSubject() }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        mergeUnified(movieBoxDeferred.await(), aniFamDeferred.await())
     }
 
     suspend fun getAniFamEpisodeId(animeId: Int, episodeNumber: Int): Int? = withContext(Dispatchers.IO) {
@@ -1052,50 +1024,45 @@ class MovieRepository(
 
     suspend fun getSearchSuggestions(query: String? = null): List<String> = withContext(Dispatchers.IO) {
         val cleanQuery = query?.trim()
+
         if (!cleanQuery.isNullOrEmpty()) {
-            val tmdbSuggestions = try {
-                com.example.data.network.TmdbOttService.searchSuggestions(cleanQuery, animeOnly = isAniFam)
-            } catch (_: Exception) {
-                emptyList()
+            val tmdbDeferred = async {
+                try {
+                    com.example.data.network.TmdbOttService.searchSuggestions(cleanQuery, animeOnly = false)
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
-            if (isAniFam) {
-                val aniFamExtra = if (tmdbSuggestions.size < 6) {
-                    try {
-                        aniFamApi.searchSuggest(cleanQuery).map { it.displayName }
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                } else emptyList()
-                return@withContext (tmdbSuggestions + aniFamExtra).distinctBy { it.lowercase() }.take(15)
+            val movieBoxDeferred = async {
+                try {
+                    val response = api.getSearchSuggestions(cleanQuery)
+                    if (response.code == 0 || response.code == 200) response.data else emptyList()
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
-            if (tmdbSuggestions.isNotEmpty()) {
-                return@withContext tmdbSuggestions
+            val aniFamDeferred = async {
+                try {
+                    aniFamApi.searchSuggest(cleanQuery).map { it.displayName }
+                } catch (_: Exception) {
+                    emptyList()
+                }
             }
-            return@withContext try {
-                val response = api.getSearchSuggestions(cleanQuery)
-                if (response.code == 0 || response.code == 200) response.data else emptyList()
+            val combined = tmdbDeferred.await() + movieBoxDeferred.await() + aniFamDeferred.await()
+            return@withContext combined.map { it.trim() }.filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+                .take(15)
+        }
+
+        val movieBoxDeferred = async {
+            try {
+                val response = api.getSearchSuggestions(null)
+                if ((response.code == 0 || response.code == 200) && response.data.isNotEmpty()) response.data else emptyList()
             } catch (_: Exception) {
                 emptyList()
             }
         }
-
-        if (isCastle) {
-            listOf(
-                "Mirzapur",
-                "Panchayat",
-                "Naruto: Shippuden",
-                "Demon Slayer: Kimetsu no Yaiba",
-                "Jujutsu Kaisen",
-                "Kalki 2898 AD",
-                "Jawan",
-                "Pushpa: The Rise",
-                "Stree 2",
-                "Kota Factory",
-                "Money Heist",
-                "Squid Game",
-                "Stranger Things"
-            )
-        } else if (isAniFam) {
+        val aniFamDeferred = async {
             listOf(
                 "Solo Leveling",
                 "Demon Slayer: Kimetsu no Yaiba",
@@ -1108,44 +1075,21 @@ class MovieRepository(
                 "Spy x Family",
                 "Death Note"
             )
-        } else {
-            try {
-                val response = api.getSearchSuggestions(null)
-                if ((response.code == 0 || response.code == 200) && response.data.isNotEmpty()) {
-                    response.data
-                } else {
-                    listOf(
-                        "Deadpool & Wolverine",
-                        "Dune: Part Two",
-                        "Loki",
-                        "Stranger Things",
-                        "House of the Dragon",
-                        "Oppenheimer",
-                        "The Boys",
-                        "Avengers: Endgame",
-                        "Breaking Bad",
-                        "Spider-Man: Across the Spider-Verse"
-                    )
-                }
-            } catch (e: Exception) {
-                if (query.isNullOrBlank()) {
-                    listOf(
-                        "Deadpool & Wolverine",
-                        "Dune: Part Two",
-                        "Loki",
-                        "Stranger Things",
-                        "House of the Dragon",
-                        "Oppenheimer",
-                        "The Boys",
-                        "Avengers: Endgame",
-                        "Breaking Bad",
-                        "Spider-Man: Across the Spider-Verse"
-                    )
-                } else {
-                    emptyList()
-                }
-            }
         }
+        val movieBoxDefaults = listOf(
+            "Deadpool & Wolverine",
+            "Dune: Part Two",
+            "Loki",
+            "Stranger Things",
+            "House of the Dragon",
+            "Oppenheimer",
+            "The Boys",
+            "Avengers: Endgame",
+            "Breaking Bad",
+            "Spider-Man: Across the Spider-Verse"
+        )
+        val primary = movieBoxDeferred.await().ifEmpty { movieBoxDefaults }
+        (primary + aniFamDeferred.await()).distinctBy { it.lowercase() }.take(15)
     }
 
     fun clearCaches() {
@@ -1162,7 +1106,6 @@ class MovieRepository(
     // ==================== AniFam Continue Watching & Progress ====================
 
     suspend fun getAniFamContinueWatching(page: Int = 1): List<AniFamContinueWatchingItem> = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext emptyList()
         try {
             val res = aniFamApi.getContinueWatching(page)
             res.data.forEach { item ->
@@ -1185,7 +1128,6 @@ class MovieRepository(
         durationSeconds: Int,
         track: String = "sub"
     ): Boolean = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext false
         try {
             val isoNow = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
@@ -1209,7 +1151,7 @@ class MovieRepository(
     }
 
     suspend fun syncAniFamWatchProgressBatch(items: List<AniFamProgressItem>): Boolean = withContext(Dispatchers.IO) {
-        if (!isAniFam || items.isEmpty()) return@withContext false
+        if (items.isEmpty()) return@withContext false
         try {
             val req = AniFamProgressRequest(items = items)
             aniFamApi.syncProgress(req)
@@ -1220,7 +1162,6 @@ class MovieRepository(
     }
 
     suspend fun deleteAniFamContinueWatching(id: Int): Boolean = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext false
         try {
             val res = aniFamApi.deleteContinueWatching(id)
             res.isSuccessful
@@ -1232,7 +1173,6 @@ class MovieRepository(
     // ==================== AniFam W2G (Watch Together) ====================
 
     suspend fun getW2GRooms(tab: String = "on_air", page: Int = 1): List<W2GRoomItem> = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext emptyList()
         try {
             val response = aniFamApi.getW2GRooms(tab = tab, page = page)
             response.data
@@ -1242,7 +1182,6 @@ class MovieRepository(
     }
 
     suspend fun getW2GRoomDetail(roomId: String): W2GRoomDetail? = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext null
         try {
             aniFamApi.getW2GRoomDetail(roomId.trim())
         } catch (e: Exception) {
@@ -1251,7 +1190,6 @@ class MovieRepository(
     }
 
     suspend fun joinW2GRoom(roomId: String): W2GRoomDetail? = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext null
         try {
             aniFamApi.joinW2GRoom(roomId.trim())
         } catch (e: Exception) {
@@ -1260,7 +1198,6 @@ class MovieRepository(
     }
 
     suspend fun getMineW2GRoom(): W2GRoomItem? = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext null
         try {
             aniFamApi.getMineW2GRoom().room
         } catch (_: Exception) {
@@ -1269,7 +1206,6 @@ class MovieRepository(
     }
 
     suspend fun createW2GRoom(episodeId: Int, name: String, track: String = "sub"): W2GRoomDetail? = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext null
         try {
             val payload = mapOf(
                 "episode_id" to episodeId,
@@ -1302,7 +1238,6 @@ class MovieRepository(
     }
 
     suspend fun startW2GRoom(roomId: String): Boolean = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext false
         try {
             aniFamApi.startW2GRoom(roomId.trim())
             true
@@ -1312,7 +1247,6 @@ class MovieRepository(
     }
 
     suspend fun syncW2GRoom(roomId: String, action: String, position: Int): Boolean = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext false
         try {
             aniFamApi.syncW2GRoom(roomId, mapOf("action" to action, "position" to position))
             true
@@ -1322,7 +1256,6 @@ class MovieRepository(
     }
 
     suspend fun sendW2GMessage(roomId: String, messageText: String): W2GMessage? = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext null
         try {
             aniFamApi.sendW2GMessage(roomId, mapOf("body" to messageText))
         } catch (e: Exception) {
@@ -1331,7 +1264,6 @@ class MovieRepository(
     }
 
     suspend fun leaveW2GRoom(roomId: String): Boolean = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext false
         try {
             aniFamApi.leaveW2GRoom(roomId)
             true
@@ -1341,7 +1273,6 @@ class MovieRepository(
     }
 
     suspend fun endW2GRoom(roomId: String): Boolean = withContext(Dispatchers.IO) {
-        if (!isAniFam) return@withContext false
         try {
             aniFamApi.endW2GRoom(roomId)
             true
