@@ -957,7 +957,16 @@ fun MainContent(viewModel: MovieViewModel) {
                     )
                 } else {
                     when (activeTab) {
-                        "home" -> HomeScreen(viewModel, sharedHazeState = sharedHazeState)
+                        "home" -> HomeScreen(
+                            viewModel = viewModel,
+                            sharedHazeState = sharedHazeState,
+                            onOpenSearch = { activeTab = "search" },
+                            onOpenSettings = { activeTab = "settings" },
+                            onOpenTitle = { title ->
+                                viewModel.searchQuery = title
+                                activeTab = "search"
+                            }
+                        )
                         "jadwal" -> ScheduleScreen(
                             onOpenTitle = { title ->
                                 viewModel.searchQuery = title
@@ -1148,7 +1157,7 @@ private fun KuneplayFloatingNavbar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Main frosted-glass floating pill: Home • Jadwal • Jelajahi • Live • Library
+            // Main frosted-glass floating pill: Home • Jadwal • Live • Library
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -1166,7 +1175,6 @@ private fun KuneplayFloatingNavbar(
                     listOf(
                         Triple("home", "Beranda", Pair(Icons.Filled.Home, Icons.Outlined.Home)),
                         Triple("jadwal", "Jadwal", Pair(Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth)),
-                        Triple("search", "Jelajahi", Pair(Icons.Filled.Search, Icons.Outlined.Search)),
                         Triple("livetv", "Live", Pair(Icons.Filled.LiveTv, Icons.Outlined.LiveTv)),
                         Triple("library", "Koleksi", Pair(Icons.Filled.Bookmark, Icons.Outlined.Bookmark))
                     )
