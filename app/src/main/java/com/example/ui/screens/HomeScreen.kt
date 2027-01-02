@@ -52,14 +52,24 @@ import com.example.data.model.CategorySection
 import com.example.data.model.MovieSubject
 import com.example.data.model.RankingCategory
 import com.example.ui.components.DashboardShimmerScreen
+import com.example.ui.components.EuthopiarContentRow
+import com.example.ui.components.EuthopiarMediaCard
+import com.example.ui.components.EuthopiarTopHeaderBar
+import com.example.ui.components.EuthopiarTopTenRow
 import com.example.ui.components.MovieGridItem
+import com.example.ui.components.stripEmojis
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.MovieViewModel
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun HomeScreen(viewModel: MovieViewModel) {
+fun HomeScreen(
+    viewModel: MovieViewModel,
+    sharedHazeState: HazeState? = null
+) {
     val trending by viewModel.trendingMovies.collectAsState()
     val categoryMovies by viewModel.categoryMovies.collectAsState()
     val categorySections by viewModel.categorySections.collectAsState()
@@ -73,18 +83,28 @@ fun HomeScreen(viewModel: MovieViewModel) {
 
     val validSections = remember(categorySections) {
         categorySections.filter { sec ->
+            val shape = sec.cardShape.uppercase()
+            val t = sec.title.lowercase()
             sec.items.isNotEmpty() &&
+            shape !in setOf("CHIP", "STAR", "WIDE", "TALL_CARD", "RANKED", "SINGLE_IMAGE", "SQUARE") &&
             !sec.type.contains("BANNER", ignoreCase = true) &&
-            !sec.title.contains("Banner", ignoreCase = true) &&
             !sec.type.contains("SPOTLIGHT", ignoreCase = true) &&
-            !sec.title.contains("Spotlight", ignoreCase = true) &&
-            !sec.title.contains("Short", ignoreCase = true) &&
-            !sec.title.contains("Join Us", ignoreCase = true) &&
-            !sec.title.contains("Watch on TV", ignoreCase = true) &&
-            !sec.title.contains("Get Free Premium", ignoreCase = true) &&
-            !sec.title.contains("Diwali", ignoreCase = true) &&
-            !sec.title.contains("Offer", ignoreCase = true) &&
-            !sec.type.contains("SINGLE_IMAGE", ignoreCase = true)
+            !sec.type.contains("SINGLE_IMAGE", ignoreCase = true) &&
+            !t.contains("banner") &&
+            !t.contains("spotlight") &&
+            !t.contains("short") &&
+            !t.contains("join us") &&
+            !t.contains("watch on tv") &&
+            !t.contains("get free premium") &&
+            !t.contains("diwali") &&
+            !t.contains("offer") &&
+            !t.contains("kategori") &&
+            !t.contains("category") &&
+            !t.contains("gratis") &&
+            !t.contains("top 10 tahun") &&
+            !t.contains("free now") &&
+            !t.contains("must-see") &&
+            stripEmojis(sec.title).isNotBlank()
         }
     }
 
@@ -128,16 +148,27 @@ fun HomeScreen(viewModel: MovieViewModel) {
     } else if (viewModel.isDashboardLoading || (viewModel.isCategoryLoading && bannerMovies.isEmpty() && validSections.isEmpty() && categoryMovies.isEmpty())) {
         DashboardShimmerScreen()
     } else {
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val localHazeState = sharedHazeState ?: remember { HazeState() }
+        val headerGlassFraction by remember {
+            derivedStateOf {
+                if (listState.firstVisibleItemIndex > 0) 1f
+                else (listState.firstVisibleItemScrollOffset / 220f).coerceIn(0f, 1f)
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ObsidianDark)
         ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .background(ObsidianDark),
-            contentPadding = PaddingValues(bottom = 112.dp)
+                .background(ObsidianDark)
+                .hazeSource(state = localHazeState),
+            contentPadding = PaddingValues(bottom = 128.dp)
         ) {
             // Hero Slider/Banner Section (Auto-cycling Carousel, Euthopiar OLED style)
             if (bannerMovies.isNotEmpty()) {
@@ -429,7 +460,7 @@ fun HomeScreen(viewModel: MovieViewModel) {
                 }
             }
 
-            // 3. Top 10 Today row with giant crimson numerals behind posters
+            // 3. Top 10 Today row (Euthopiar CinemaOutline etched numerals, zero glow)
             val topTenItems = when {
                 trending.isNotEmpty() -> trending.take(10)
                 categoryMovies.isNotEmpty() -> categoryMovies.take(10)
@@ -437,8 +468,8 @@ fun HomeScreen(viewModel: MovieViewModel) {
                 else -> emptyList()
             }
             if (topTenItems.isNotEmpty()) {
-                item {
-                    KuneplayTopTenRow(
+                item(key = "home_top_ten") {
+                    EuthopiarTopTenRow(
                         items = topTenItems,
                         onItemClick = { viewModel.selectSubject(it) }
                     )
@@ -466,93 +497,44 @@ fun HomeScreen(viewModel: MovieViewModel) {
                 }
             }
 
-            // Category Content & Thematic Sections
-            if (validSections.size > 1) {
+            // Category Content & Thematic Sections (rendered with Euthopiar ContentRow + Split-Ledger MediaCard)
+            if (validSections.isNotEmpty()) {
                 validSections.forEachIndexed { index, section ->
-                    item {
-                        MovieBoxSectionRow(
-                            section = section,
-                            index = index,
-                            onSeeAll = { selectedCatalogSection = section },
-                            onItemClick = { clicked ->
-                                val secShape = section.cardShape.uppercase()
-                                val iType = clicked.itemType.uppercase()
-                                val isMovieDetail = clicked.deepLink.contains("/movie/detail", ignoreCase = true)
-                                val isCategoryCollection = clicked.deepLink.contains("/home/category", ignoreCase = true) ||
-                                    clicked.deepLink.contains("categoryType=", ignoreCase = true)
-                                when {
-                                    secShape == "CHIP" || iType == "FILTER" -> {
-                                        val label = clicked.name.trim()
-                                        var chId = when (viewModel.selectedCategoryTab) {
-                                            8 -> 1006
-                                            2, 5 -> 2
-                                            else -> 1
-                                        }
-                                        val knownCountries = setOf("Japan", "United States", "United Kingdom", "France", "China", "Korea", "India")
-                                        var country = if (label in knownCountries) label else "All"
-                                        var genre = if (label != "All" && label !in knownCountries) label else "All"
-                                        when {
-                                            label.equals("All", ignoreCase = true) -> {
-                                                genre = "All"
-                                                country = "All"
-                                            }
-                                            label.equals("All Movies", ignoreCase = true) -> {
-                                                chId = 1
-                                                genre = "All"
-                                                country = "All"
-                                            }
-                                            label.equals("All Dramas", ignoreCase = true) || label.equals("All Series", ignoreCase = true) -> {
-                                                chId = 2
-                                                genre = "All"
-                                                country = "All"
-                                            }
-                                        }
-                                        val dl = clicked.deepLink
-                                        if (dl.contains("filterType=")) {
-                                            try {
-                                                val ftRaw = android.net.Uri.parse(dl).getQueryParameter("filterType")
-                                                if (!ftRaw.isNullOrBlank()) {
-                                                    val ftJson = org.json.JSONObject(ftRaw)
-                                                    val ftCountry = ftJson.optString("country", "")
-                                                    val ftGenre = ftJson.optString("genre", "")
-                                                    if (ftCountry.isNotBlank() && !ftCountry.equals("All", ignoreCase = true)) {
-                                                        country = ftCountry
-                                                    }
-                                                    if (ftGenre.isNotBlank() && !ftGenre.equals("All", ignoreCase = true) && chId != 1006) {
-                                                        genre = ftGenre
-                                                    }
-                                                }
-                                            } catch (_: Exception) {}
-                                        }
-                                        filterSheetConfig = Triple(chId, genre, country)
-                                    }
-                                    secShape == "STAR" || iType == "STAFF" -> selectedStaffItem = clicked
-                                    isCategoryCollection || iType == "COLLECTION" ||
-                                        (!isMovieDetail && iType != "SUBJECT" && (secShape == "SQUARE" || secShape == "WIDE" || secShape == "TALL_CARD")) -> {
-                                        selectedCollectionItem = section to clicked
-                                    }
-                                    else -> viewModel.selectSubject(clicked)
-                                }
-                            }
-                        )
+                    val playableItems = section.items.filter { item ->
+                        val iType = item.itemType.uppercase()
+                        iType != "FILTER" && iType != "STAFF" && item.id.isNotBlank() &&
+                            (item.poster.isNotBlank() || !item.backdrop.isNullOrBlank())
+                    }
+                    if (playableItems.isNotEmpty()) {
+                        item(key = "section_${index}_${section.title}") {
+                            EuthopiarContentRow(
+                                title = stripEmojis(section.title),
+                                items = playableItems,
+                                onSeeAll = { selectedCatalogSection = section },
+                                onItemClick = { clicked -> viewModel.selectSubject(clicked) }
+                            )
+                        }
                     }
                 }
             } else {
-                val singleList = if (validSections.size == 1) validSections[0].items else categoryMovies
+                val singleList = categoryMovies
                 if (singleList.isNotEmpty()) {
                     val chunked = singleList.chunked(3)
                     items(chunked) { rowItems ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             rowItems.forEach { movie ->
                                 Box(modifier = Modifier.weight(1f)) {
-                                    MovieGridItem(movie, modifier = Modifier.fillMaxWidth()) {
-                                        viewModel.selectSubject(movie)
-                                    }
+                                    EuthopiarMediaCard(
+                                        item = movie,
+                                        onClick = { viewModel.selectSubject(movie) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        cardWidth = 120.dp
+                                    )
                                 }
                             }
                             repeat(3 - rowItems.size) {
@@ -622,37 +604,17 @@ fun HomeScreen(viewModel: MovieViewModel) {
         }
 
             // Bottom space padding for floating glass pill nav
-            item {
+            item(key = "home_bottom_spacer") {
                 Spacer(modifier = Modifier.height(100.dp))
             }
         }
 
-        // Sticky translucent top header bar: uppercase "KUNEPLAY" wordmark
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.72f),
-                            Color.Black.copy(alpha = 0.28f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "KUNEPLAY",
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 3.5.sp
-            )
-        }
+        // Sticky frosted-glass top header bar (Euthopiar TopHeaderBar)
+        EuthopiarTopHeaderBar(
+            hazeState = localHazeState,
+            glassFraction = headerGlassFraction,
+            title = "KUNEPLAY"
+        )
         }
     }
 

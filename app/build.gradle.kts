@@ -125,6 +125,7 @@ dependencies {
   implementation(libs.androidx.media3.exoplayer.dash)
   implementation(libs.androidx.media3.exoplayer.hls)
   implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.haze)
   implementation("com.google.android.gms:play-services-cast-framework:21.4.0")
   implementation("androidx.mediarouter:mediarouter:1.7.0")
   testImplementation("junit:junit:4.13.2")

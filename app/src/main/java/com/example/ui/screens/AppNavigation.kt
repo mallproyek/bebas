@@ -92,6 +92,12 @@ import kotlin.math.roundToInt
 
 
 import com.example.ui.player.*
+import com.example.ui.components.floatingBarFloorScrimBrush
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 
 @Composable
 fun SplashScreen(
@@ -936,9 +942,14 @@ fun MainContent(viewModel: MovieViewModel) {
         }
         val showBottomNav = !showMusicShell && viewModel.playInfo == null && viewModel.playingDownloadedFile == null && !viewModel.isLiveTvPlaying
         val libraryDefaultTab = remember { mutableStateOf("watchlist") }
+        val sharedHazeState = remember { HazeState() }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (activeTab != "home") Modifier.hazeSource(state = sharedHazeState) else Modifier)
+            ) {
                 if (showMusicShell) {
                     com.example.ui.music.MusicRootShell(
                         movieViewModel = viewModel,
@@ -946,7 +957,7 @@ fun MainContent(viewModel: MovieViewModel) {
                     )
                 } else {
                     when (activeTab) {
-                        "home" -> HomeScreen(viewModel)
+                        "home" -> HomeScreen(viewModel, sharedHazeState = sharedHazeState)
                         "jadwal" -> ScheduleScreen(
                             onOpenTitle = { title ->
                                 viewModel.searchQuery = title
@@ -987,6 +998,7 @@ fun MainContent(viewModel: MovieViewModel) {
                 KuneplayFloatingNavbar(
                     activeTab = activeTab,
                     isForceUpdateActive = isForceUpdateActive,
+                    hazeState = sharedHazeState,
                     onSelectTab = { tab ->
                         if (tab == "library" && isForceUpdateActive) {
                             libraryDefaultTab.value = "downloads"
@@ -1108,16 +1120,20 @@ fun MainContent(viewModel: MovieViewModel) {
 private fun KuneplayFloatingNavbar(
     activeTab: String,
     isForceUpdateActive: Boolean,
+    hazeState: HazeState,
     onSelectTab: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val floorScrim = remember {
-        val stops = Array(16) { idx ->
-            val t = idx / 15f
-            val eased = t * t * t
-            t to Color.Black.copy(alpha = 0.80f * eased)
+    val floorScrim = remember { floatingBarFloorScrimBrush(Color.Black, maxAlpha = 0.88f) }
+    val canBlur = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val pillBackgroundModifier = if (canBlur) {
+        Modifier.hazeEffect(state = hazeState) {
+            blurRadius = 26.dp
+            inputScale = HazeInputScale.Fixed(0.5f)
+            tints = listOf(HazeTint(Color(0xFF0A0B10).copy(alpha = 0.72f)))
         }
-        Brush.verticalGradient(colorStops = stops)
+    } else {
+        Modifier.background(Color(0xEB0E1016))
     }
 
     Box(
@@ -1125,7 +1141,7 @@ private fun KuneplayFloatingNavbar(
             .fillMaxWidth()
             .background(floorScrim)
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1138,8 +1154,8 @@ private fun KuneplayFloatingNavbar(
                     .weight(1f)
                     .height(58.dp)
                     .clip(CircleShape)
-                    .background(GlassSurfaceNavbar)
-                    .border(1.dp, HairlineBorderStrong, CircleShape)
+                    .then(pillBackgroundModifier)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                     .padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1187,10 +1203,10 @@ private fun KuneplayFloatingNavbar(
                     modifier = Modifier
                         .size(58.dp)
                         .clip(CircleShape)
-                        .background(GlassSurfaceNavbar)
+                        .then(pillBackgroundModifier)
                         .border(
-                            width = if (isProfileSelected) 2.dp else 1.dp,
-                            color = if (isProfileSelected) Color.White else HairlineBorderStrong,
+                            width = if (isProfileSelected) 1.5.dp else 0.75.dp,
+                            color = if (isProfileSelected) Color.White else Color.White.copy(alpha = 0.16f),
                             shape = CircleShape
                         )
                         .clickable { onSelectTab("settings") }
